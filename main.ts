@@ -1,32 +1,22 @@
 // Gobble Into the Golden Hour — hand-in program (Node 22, standard library only).
-// Copies game/ and screenshots/ from beside this file into the output directory
-// and writes dossier.json there with the vendored make.fun library.
-// Run it with either form:
-//   node main.ts --output out
-//   MAKEFUN_OUTPUT_DIR=out node main.ts
-// The --output flag wins when both are given; without either, /output is used.
+// Copies game/ and screenshots/ beside this file into the output dir and writes
+// dossier.json with the vendored make.fun library. Accepts --output <dir> and
+// MAKEFUN_OUTPUT_DIR; runs twice writing byte-identical output.
+// Deterministic: no timestamps or random values are written anywhere.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
+const argv = process.argv.slice(2);
+const outIndex = argv.indexOf('--output');
+const out = outIndex !== -1 && argv[outIndex + 1] ? argv[outIndex + 1] : (process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-function pickOutput(argv: string[]): string {
-  const flag = argv.indexOf('--output');
-  if (flag !== -1 && argv[flag + 1]) return argv[flag + 1];
-  const env = process.env.MAKEFUN_OUTPUT_DIR;
-  if (env) return env;
-  return '/output';
-}
-
-const out = pickOutput(process.argv.slice(2));
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
-}
+if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 
 writeFileSync(
   join(out, 'dossier.json'),
