@@ -5,1615 +5,1228 @@
 <title>Gobble Into the Golden Hour — A Turkey's Seven-Fence 3D Escape</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  html, body { margin: 0; padding: 0; background: #1c1006; overflow: hidden; }
-  canvas { display: block; width: 1280px; height: 720px; }
-  #hint { position: fixed; left: 8px; bottom: 6px; color: #f5d9a0; font: 12px sans-serif; opacity: .7; }
+  html,body{margin:0;padding:0;background:#1a0f08;height:100%;overflow:hidden}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(1200px 700px at 50% 30%,#3a2412,#160c05)}
+  canvas{display:block;background:#f7b733;box-shadow:0 0 60px rgba(0,0,0,.7)}
+  #hint{position:fixed;left:10px;bottom:8px;color:#e8c890;font:12px/1.4 system-ui,sans-serif;opacity:.85;pointer-events:none}
 </style>
 </head>
 <body>
-<canvas id="cv" width="1280" height="720"></canvas>
-<div id="hint">Arrows / WASD run &amp; jump &middot; Space gobble &middot; Shift feather burst &middot; M mute &middot; P pause &middot; Enter start</div>
+<div id="wrap"><canvas id="cv" width="1280" height="720"></canvas></div>
+<div id="hint">Arrows / WASD run &amp; jump &middot; Space gobble &middot; Shift feather burst &middot; P pause &middot; M mute &middot; S save &middot; Enter start</div>
 <script>
 'use strict';
-/* Gobble Into the Golden Hour — a turkey's seven-fence 3D escape from the Thanksgiving table.
-   Hand-drawn 2.5D canvas chase: Gobble runs away from the camera, into the screen, while
-   Farmer Hank, Biscuit the dog and Cook Marge close in with the oven hot and the knife flying.
-   Original art, original names, WebAudio synth sounds, no network, no libraries. */
+/* Gobble Into the Golden Hour — hand-drawn 2.5D canvas chase. Stdlib only, no network. */
+const W = 1280, H = 720;
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
-const W = 1280, H = 720;
+function fit(){ const s = Math.min(innerWidth / W, innerHeight / H); cv.style.width = (W * s) + 'px'; cv.style.height = (H * s) + 'px'; }
+addEventListener('resize', fit); fit();
 
-/* ---------- tiny utils ---------- */
-function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
-function lerp(a, b, t) { return a + (b - a) * t; }
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function () {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-function grad(x0, y0, x1, y1, stops) {
-  const g = ctx.createLinearGradient(x0, y0, x1, y1);
-  for (const s of stops) g.addColorStop(s[0], s[1]);
-  return g;
-}
-function rgd(x, y, r0, r1, stops) {
-  const g = ctx.createRadialGradient(x, y, r0, x, y, r1);
-  for (const s of stops) g.addColorStop(s[0], s[1]);
-  return g;
-}
-function ellipse(x, y, rx, ry, fill) {
-  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
-}
-function circle(x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); }
-function poly(points, fill) {
-  ctx.beginPath(); ctx.moveTo(points[0][0], points[0][1]);
-  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
-  ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
-}
-function rr(x, y, w, h, r, fill) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-  ctx.fillStyle = fill; ctx.fill();
-}
-function text(str, x, y, size, color, align, weight, font) {
-  ctx.font = (weight || 'bold') + ' ' + size + 'px ' + (font || 'Trebuchet MS, Verdana, sans-serif');
-  ctx.textAlign = align || 'left'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = color; ctx.fillText(str, x, y);
-}
-function measure(str, size, weight) {
-  ctx.font = (weight || 'bold') + ' ' + size + 'px Trebuchet MS, Verdana, sans-serif';
-  return ctx.measureText(str).width;
-}
-/* Dark pill behind a label; returns the pill box {x,y,w,h}. */
-function pill(str, cx, cy, size, fg, bg) {
-  const w = measure(str, size) + 28, h = size + 16;
-  const x = cx - w / 2, y = cy - h / 2;
-  rr(x, y, w, h, h / 2, bg || 'rgba(20,10,4,0.88)');
-  ctx.strokeStyle = 'rgba(245,200,110,0.85)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-  text(str, cx, cy + 1, size, fg || '#ffe9b0', 'center');
-  return { x: x, y: y, w: w, h: h };
-}
-/* Overlap check used by the barn shot: label boxes must never touch character boxes. */
-const labelBoxes = [];
-const charBoxes = [];
-function boxHit(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y; }
-function labelChecked(str, cx, cy, size, fg, bg) {
-  const b = pill(str, cx, cy, size, fg, bg);
-  labelBoxes.push(b);
-  return b;
-}
+/* ---- deterministic RNG ---- */
+function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+let rng = mulberry32(20261128);
+function R(a, b){ return a + rng() * (b - a); }
+function RI(a, b){ return Math.floor(R(a, b + 1)); }
+function pick(arr){ return arr[Math.floor(rng() * arr.length)]; }
 
-/* ---------- audio (WebAudio synth, no files) ---------- */
-let AC = null, muted = false;
-function ac() {
-  if (AC) return AC;
-  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; }
-  return AC;
-}
-function beep(f0, f1, dur, type, vol) {
-  if (muted) return;
-  const a = ac(); if (!a) return;
-  try {
-    const o = a.createOscillator(), g = a.createGain();
-    o.type = type || 'sine'; o.frequency.setValueAtTime(f0, a.currentTime);
-    o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), a.currentTime + dur);
-    g.gain.setValueAtTime(vol || 0.12, a.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur);
-    o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + dur);
-  } catch (e) { /* headless silence is fine */ }
-}
-function sfx(name) {
-  if (name === 'gobble') { beep(300, 90, 0.22, 'sawtooth', 0.10); beep(520, 140, 0.18, 'square', 0.06); }
-  else if (name === 'coin') beep(880, 1320, 0.12, 'sine', 0.10);
-  else if (name === 'burst') { beep(200, 900, 0.3, 'triangle', 0.14); }
-  else if (name === 'hit') beep(160, 60, 0.25, 'sawtooth', 0.14);
-  else if (name === 'jump') beep(320, 640, 0.16, 'sine', 0.08);
-  else if (name === 'slide') beep(500, 240, 0.35, 'triangle', 0.08);
-  else if (name === 'win') { beep(523, 523, 0.14, 'sine', 0.1); setTimeout(() => beep(659, 659, 0.14, 'sine', 0.1), 140); setTimeout(() => beep(784, 784, 0.3, 'sine', 0.12), 280); }
-}
-
-/* ---------- game data (from the briefs) ---------- */
+/* ---- data ---- */
 const LEGS = [
-  { name: 'Barnyard Breakout', short: 'Barnyard', sky: ['#ffd98a', '#f7a94e', '#e07b2e'], ground: '#a8763e', rush: 'FEED-TIME RUSH' },
-  { name: 'Cornfield Maze', short: 'Cornfield', sky: ['#ffe9a8', '#f5b545', '#d98a2b'], ground: '#8a5a22', rush: 'RAIN SHOWER' },
-  { name: 'Pumpkin Patch Dash', short: 'Pumpkin', sky: ['#3a2060', '#7a3b5e', '#e8913a'], ground: '#4a2f1d', rush: 'THE GREAT GRAVY FLOOD' },
-  { name: 'The Old Barn', short: 'Barn', sky: ['#5a2a1a', '#8a4a22', '#d98a3a'], ground: '#6b4a26', rush: 'FEED-TIME RUSH' },
-  { name: 'Orchard Sprint', short: 'Orchard', sky: ['#ffe6a0', '#f2a94e', '#c96a2a'], ground: '#7a5a28', rush: 'HARVEST FESTIVAL' },
-  { name: 'Creek Crossing', short: 'Creek', sky: ['#cfe0ea', '#8fb4c9', '#5a8aa8'], ground: '#4a6a52', rush: 'FOGGY DAWN' },
-  { name: 'Golden Gate', short: 'Golden Gate', sky: ['#ffd76a', '#f59a3a', '#c95a2a'], ground: '#8a5a28', rush: 'THE HARVEST MOON STAMPEDE' },
+  { name: 'Barnyard Breakout', short: 'Barnyard', sky: ['#ffd98a', '#ff9e4f'], ground: '#b98a4e', accent: '#8a5a2a' },
+  { name: 'Cornfield Maze', short: 'Cornfield', sky: ['#ffe08a', '#f7a83c'], ground: '#a87c3a', accent: '#c98f2e' },
+  { name: 'Pumpkin Patch Dash', short: 'Pumpkin', sky: ['#7a4a8a', '#e88a4f'], ground: '#5a3a4a', accent: '#d2691e' },
+  { name: 'The Old Barn', short: 'Barn', sky: ['#8a4a2a', '#5a2a18'], ground: '#7a5230', accent: '#c96a2e' },
+  { name: 'Orchard Sprint', short: 'Orchard', sky: ['#ffe9a8', '#f7b733'], ground: '#8a6a3a', accent: '#c94a2e' },
+  { name: 'Creek Crossing', short: 'Creek', sky: ['#bfe3f7', '#7ab8d9'], ground: '#6a8a6a', accent: '#3a6a8a' },
+  { name: 'Golden Gate', short: 'Golden Gate', sky: ['#ffcf5e', '#ff7a2e'], ground: '#c98a3a', accent: '#8a5a1a' },
 ];
-const RUSHES = ['FEED-TIME RUSH', 'RAIN SHOWER', 'THE GREAT GRAVY FLOOD', 'FOGGY DAWN', 'HARVEST FESTIVAL', 'THE HARVEST MOON STAMPEDE'];
+const RUSHES = [
+  { name: 'FEED-TIME RUSH', line: 'Marge: "The oven\'s already hot, birdie!"' },
+  { name: 'RAIN SHOWER', line: 'Gus: "HONK! Rain! Corn times two!"' },
+  { name: 'FOGGY DAWN', line: 'Henrietta: "Flap like you mean it!"' },
+  { name: 'HARVEST FESTIVAL', line: 'Percy: "OINK! The flock cheers you on!"' },
+  { name: 'THE GREAT GRAVY FLOOD', line: 'Waffles: "QUACK! Ride the gravy wave!"' },
+  { name: 'THE HARVEST MOON STAMPEDE', line: 'Auntie Maple: "The woods remember the fast ones, dear."' },
+];
 const UPGRADES = [
-  { icon: 'BOOT', name: 'Wing Boots', effect: '+speed on every leg', price: 0, owned: true },
-  { icon: 'MAGNET', name: 'Corn Magnet', effect: 'corn flies to you', price: 50 },
-  { icon: 'POUCH', name: 'Feather Pouch', effect: '+1 burst charge', price: 60 },
-  { icon: 'HORN', name: 'Gobble Horn', effect: 'longer gobble stun', price: 55 },
-  { icon: 'LEGS', name: 'Sturdy Legs', effect: 'survive one extra hit', price: 80 },
-  { icon: 'CLOVER', name: 'Lucky Clover', effect: '+1 life', price: 90 },
-  { icon: 'STEPS', name: 'Quiet Steps', effect: 'Hank runs slower', price: 70 },
-  { icon: 'SCARF', name: 'Warm Scarf', effect: 'oven heat resist', price: 65 },
+  { icon: 'BOOT', name: 'Wing Boots', desc: '+speed on every leg', price: 40, key: '1' },
+  { icon: 'MAGNET', name: 'Corn Magnet', desc: 'corn flies to you', price: 50, key: '2' },
+  { icon: 'POUCH', name: 'Feather Pouch', desc: '+1 burst charge', price: 60, key: '3' },
+  { icon: 'HORN', name: 'Gobble Horn', desc: 'longer gobble stun', price: 55, key: '4' },
+  { icon: 'LEGS', name: 'Sturdy Legs', desc: 'survive one extra hit', price: 80, key: '5' },
+  { icon: 'CLOVER', name: 'Lucky Clover', desc: '+1 life', price: 90, key: '6' },
+  { icon: 'STEPS', name: 'Quiet Steps', desc: 'Hank runs slower', price: 70, key: '7' },
+  { icon: 'SCARF', name: 'Warm Scarf', desc: 'oven heat resist', price: 65, key: '8' },
 ];
 const REFITS = [
-  { name: 'Barn Boots', set: 'Barn Set', effect: 'slide longer', rarity: 'COMMON', color: '#c9a86a' },
-  { name: 'Maple Charm', set: 'Maple Set', effect: 'combo holds x5', rarity: 'RARE', color: '#b678e8' },
-  { name: 'Creek Waders', set: 'Creek Set', effect: 'no slip in rain', rarity: 'COMMON', color: '#6ab8c9' },
+  { name: 'Barn Boots', set: 'Barn Set', desc: 'slide longer', rarity: 'COMMON', tint: '#d9b380' },
+  { name: 'Maple Charm', set: 'Maple Set', desc: 'combo holds x5', rarity: 'RARE', tint: '#b080e0' },
+  { name: 'Creek Waders', set: 'Creek Set', desc: 'no slip in rain', rarity: 'COMMON', tint: '#7ab8e0' },
+  { name: 'Golden Feather Cap', set: 'Golden Feather Set', desc: 'burst refills faster', rarity: 'RARE', tint: '#f7c948' },
 ];
-const CAST_QUOTES = [
-  ['Gobble', '"Not today, Hank!"'],
-  ['Hank', '"Come back here, dinner!"'],
-  ['Marge', '"The oven\'s already hot, birdie."'],
-  ['Henrietta', '"Flap like you mean it!"'],
-  ['Gus', '"HONK! Knife!"'],
-  ['Auntie Maple', '"The woods remember the fast ones, dear."'],
-];
+const SAVE_KEY = 'gobble-golden-hour-save-v1';
 
-/* ---------- state ---------- */
+/* ---- state ---- */
 const S = {
-  screen: 'title', leg: 1, score: 0, corn: 640, lives: 3, combo: 1, bestCombo: 1,
-  dist: 0, distMax: 1000, hank: 0.35, burst: 2, burstMax: 2, gobble: 1,
-  legsCleared: [], legScores: {}, rushesDone: [], slides: 0, feats: [],
-  upgrades: { 0: true }, refits: [], lane: 1, jumpT: 0, sliding: 0, slideLock: 0,
-  rush: null, rushT: 0, paused: false, grade: 'C', time: 0, seed: 20261128,
-  saveSlot: 0, msg: '', msgT: 0, shake: 0,
+  screen: 'title', // title | map | shop | play | results | caught | escaped | paused
+  leg: 1, score: 0, corn: 500, lives: 3, combo: 1, bestCombo: 1,
+  dist: 0, legLen: 2400, hank: 0.45, gobble: 0.9, burst: 2, burstMax: 2,
+  muted: false, paused: false, slide: false, slideT: 0, sliding: false,
+  upgrades: {}, refit: null, refitTaken: false, legsCleared: [], legScores: {},
+  rushesDone: [], feats: {}, grade: 'C', msg: '', msgT: 0, t: 0, lastTick: 0,
+  lane: 1, jumpY: 0, jumpV: 0, speed: 6, entities: [], spawnT: 0, rush: null, rushT: 0,
+  stunT: 0, invulnT: 0, decoy: null, seed: 20261128, shot: null, frame: 0,
 };
-function resetRun() {
-  S.score = 0; S.corn = 640; S.lives = 3; S.combo = 1; S.bestCombo = 1;
-  S.legsCleared = []; S.legScores = {}; S.rushesDone = []; S.slides = 0; S.feats = [];
-  S.upgrades = { 0: true }; S.refits = [];
+function freshRun(){ S.score = 0; S.corn = 500; S.lives = 3; S.combo = 1; S.bestCombo = 1; S.legsCleared = []; S.legScores = {}; S.rushesDone = []; S.feats = {}; S.upgrades = {}; S.refit = null; S.refitTaken = false; }
+function saveSlot(i){
+  let all = [null, null, null];
+  try { const raw = localStorage.getItem(SAVE_KEY); if (raw) all = JSON.parse(raw); } catch (e) {}
+  all[i] = { corn: S.corn, score: S.score, legsCleared: S.legsCleared, legScores: S.legScores, upgrades: S.upgrades, refit: S.refit, rushesDone: S.rushesDone, savedAt: Date.now() };
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(all)); } catch (e) {}
+  return all[i];
 }
-function legScore(n) { return S.legScores[n] || 0; }
-function gradeFor(score) {
-  if (score >= 2600) return 'S';
-  if (score >= 1800) return 'A';
-  if (score >= 1000) return 'B';
-  return 'C';
+function loadSlot(i){
+  try { const raw = localStorage.getItem(SAVE_KEY); if (!raw) return null; const all = JSON.parse(raw); const s = all[i]; if (!s) return null;
+    S.corn = s.corn; S.score = s.score; S.legsCleared = s.legsCleared || []; S.legScores = s.legScores || {}; S.upgrades = s.upgrades || {}; S.refit = s.refit; S.rushesDone = s.rushesDone || []; return s; } catch (e) { return null; }
+}
+function listSlots(){ try { const raw = localStorage.getItem(SAVE_KEY); return raw ? JSON.parse(raw) : [null, null, null]; } catch (e) { return [null, null, null]; } }
+
+/* ---- audio (WebAudio synth, lazy, guarded) ---- */
+let AC = null;
+function ac(){ if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; } } return AC; }
+function tone(f, d, type, vol, slideTo){
+  if (S.muted) return; const a = ac(); if (!a) return;
+  try { const o = a.createOscillator(), g = a.createGain(); o.type = type || 'sine'; o.frequency.setValueAtTime(f, a.currentTime);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, a.currentTime + d);
+    g.gain.setValueAtTime(vol || 0.12, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + d);
+    o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + d); } catch (e) {}
+}
+function sfx(name){
+  if (name === 'gobble') { tone(320, 0.12, 'square', 0.10, 180); tone(420, 0.10, 'square', 0.08, 240); }
+  else if (name === 'coin') tone(880, 0.09, 'sine', 0.10, 1320);
+  else if (name === 'hit') tone(140, 0.25, 'sawtooth', 0.14, 60);
+  else if (name === 'burst') { tone(500, 0.3, 'triangle', 0.12, 90); tone(900, 0.2, 'sine', 0.08, 300); }
+  else if (name === 'jump') tone(300, 0.15, 'sine', 0.09, 620);
+  else if (name === 'slide') tone(220, 0.35, 'sawtooth', 0.07, 440);
+  else if (name === 'win') { tone(523, 0.15, 'sine', 0.12); setTimeout(() => tone(659, 0.15, 'sine', 0.12), 140); setTimeout(() => tone(784, 0.3, 'sine', 0.12), 280); }
+  else if (name === 'lose') tone(220, 0.5, 'sawtooth', 0.12, 90);
+}
+let themeTimer = null;
+function startTheme(){ if (themeTimer) return; themeTimer = setInterval(() => { if (!S.muted && (S.screen === 'title' || S.screen === 'map' || S.screen === 'shop')) { const n = [262, 330, 392, 523][Math.floor(Math.random() * 4)]; tone(n, 0.25, 'triangle', 0.035); } }, 900); }
+/* ---- drawing helpers ---- */
+function grad(x, y, w, h, c1, c2, vertical){
+  const g = vertical ? ctx.createLinearGradient(x, y, x, y + h) : ctx.createLinearGradient(x, y, x + w, y);
+  g.addColorStop(0, c1); g.addColorStop(1, c2); return g;
+}
+function rr(x, y, w, h, r){ ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function pill(x, y, text, fs, fg, bg, pad){
+  pad = pad == null ? 9 : pad; ctx.font = 'bold ' + fs + 'px system-ui, sans-serif';
+  const w = ctx.measureText(text).width + pad * 2;
+  ctx.fillStyle = bg || 'rgba(20,12,6,0.88)'; rr(x, y, w, fs + 14, (fs + 14) / 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,220,150,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = fg || '#ffe9b0'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + pad, y + (fs + 14) / 2 + 1);
+  return w;
+}
+function bar(x, y, w, text, fs, fg, bg){
+  ctx.font = 'bold ' + fs + 'px system-ui, sans-serif';
+  const tw = ctx.measureText(text).width + 22;
+  ctx.fillStyle = bg || 'rgba(20,12,6,0.88)'; rr(x, y, tw, fs + 16, 6); ctx.fill();
+  ctx.fillStyle = fg || '#ffe9b0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + tw / 2, y + (fs + 16) / 2 + 1);
+  return tw;
+}
+function heart(x, y, s, filled){
+  ctx.save(); ctx.translate(x, y); ctx.scale(s / 20, s / 20);
+  const g = ctx.createLinearGradient(0, -10, 0, 12); g.addColorStop(0, filled ? '#ff5a4a' : '#5a3a34'); g.addColorStop(1, filled ? '#c81e12' : '#3a2420');
+  ctx.fillStyle = g; ctx.beginPath();
+  ctx.moveTo(0, 10); ctx.bezierCurveTo(-12, -2, -10, -11, 0, -5); ctx.bezierCurveTo(10, -11, 12, -2, 0, 10);
+  ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+}
+function meter(x, y, w, h, frac, color, label){
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(x - 2, y - 2, w + 4, h + 4, 4); ctx.fill();
+  ctx.fillStyle = '#3a2418'; rr(x, y, w, h, 3); ctx.fill();
+  const g = ctx.createLinearGradient(x, y, x + w, y); g.addColorStop(0, color); g.addColorStop(1, '#ffe9a0');
+  ctx.fillStyle = g; rr(x, y, Math.max(4, w * frac), h, 3); ctx.fill();
+  if (label) { ctx.font = 'bold 12px system-ui, sans-serif'; ctx.fillStyle = '#ffe9b0'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(label, x - 6, y + h / 2 + 1); ctx.textAlign = 'left'; }
+}
+function shadow(x, y, w, h){ ctx.fillStyle = 'rgba(30,15,5,0.35)'; ctx.beginPath(); ctx.ellipse(x, y, w, h, 0, 0, Math.PI * 2); ctx.fill(); }
+function feather(x, y, s, ang, col){
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  ctx.fillStyle = col || '#e8d8b0'; ctx.beginPath(); ctx.ellipse(0, 0, s, s * 0.38, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,80,30,0.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-s, 0); ctx.lineTo(s, 0); ctx.stroke(); ctx.restore();
+}
+function knife(x, y, ang, s){
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(s, s);
+  const g = ctx.createLinearGradient(0, -4, 0, 4); g.addColorStop(0, '#f4f8ff'); g.addColorStop(0.5, '#c8d4e8'); g.addColorStop(1, '#8a98b0');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(34, -2); ctx.lineTo(40, 0); ctx.lineTo(34, 2); ctx.lineTo(0, 4); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(2, -2); ctx.lineTo(32, 0); ctx.stroke();
+  ctx.fillStyle = '#4a2a12'; rr(-14, -5, 14, 10, 3); ctx.fill();
+  ctx.fillStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(-12, 0, 2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
+function motionLines(x, y, n, len, col){
+  ctx.strokeStyle = col || 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  for (let i = 0; i < n; i++){ const yy = y + i * 9 - n * 4; ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + len, yy); ctx.stroke(); }
 }
 
-/* ---------- character painters (all mid-action, drawn with volume + shading) ---------- */
-/* Gobble the turkey, sprinting: lean forward, legs mid-stride, wings tucked, tail streaming. */
-function drawTurkey(x, y, s, t, flip) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(flip ? -s : s, s);
-  const bob = Math.sin(t * 9) * 3;
-  ctx.translate(0, bob);
-  /* streaming tail feathers */
-  for (let i = -2; i <= 2; i++) {
-    ctx.save(); ctx.rotate(-0.5 + i * 0.28 + Math.sin(t * 7 + i) * 0.05);
-    ctx.fillStyle = i % 2 ? '#7a4a1e' : '#5d3410';
-    ctx.beginPath(); ctx.ellipse(-46, -6 - Math.abs(i) * 2, 26, 9, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#c98a3a';
-    ctx.beginPath(); ctx.ellipse(-62, -6 - Math.abs(i) * 2, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
+/* ---- characters (all drawn, shaded, mid-action) ---- */
+function drawTurkey(x, y, s, opt){
+  opt = opt || {}; const run = opt.run == null ? 0.5 : opt.run;
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  shadow(0, 46, 34, 7);
+  // tail feathers streaming back
+  for (let i = -2; i <= 2; i++){
+    ctx.save(); ctx.rotate(-0.5 + i * 0.28 + run * 0.15);
+    const g = ctx.createLinearGradient(-40, 0, 0, 0); g.addColorStop(0, '#7a4a1e'); g.addColorStop(1, '#c98a3a');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(-30, -6, 22, 7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#5a3410'; ctx.beginPath(); ctx.arc(-48, -6, 3, 0, Math.PI * 2); ctx.fill(); ctx.restore();
   }
-  /* loose feathers flying off */
-  for (let i = 0; i < 4; i++) {
-    const fx = -58 - i * 12, fy = -18 + ((i * 13 + t * 40) % 30) - 15;
-    ctx.fillStyle = 'rgba(201,138,58,0.9)';
-    ctx.beginPath(); ctx.ellipse(fx, fy, 7, 3.5, 0.6, 0, Math.PI * 2); ctx.fill();
-  }
-  /* body: warm gradient, leaning forward */
-  ctx.save(); ctx.rotate(0.12);
-  const bg = ctx.createRadialGradient(-6, -14, 4, 0, 0, 46);
-  bg.addColorStop(0, '#a8763e'); bg.addColorStop(0.6, '#7a4a1e'); bg.addColorStop(1, '#4a2a0e');
-  ctx.fillStyle = bg;
-  ctx.beginPath(); ctx.ellipse(0, 0, 42, 34, 0, 0, Math.PI * 2); ctx.fill();
-  /* breast feather scallops */
-  ctx.fillStyle = 'rgba(230,180,100,0.75)';
-  for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(-6 + i * 12, 14 - i * 2, 8, 0, Math.PI); ctx.fill(); }
-  /* tucked wing */
-  ctx.fillStyle = '#5d3410';
-  ctx.beginPath(); ctx.ellipse(-4, -4, 26, 14, -0.35, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#8a5a22';
-  ctx.beginPath(); ctx.ellipse(-8, -8, 18, 8, -0.35, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  /* neck + head, stretched forward */
-  ctx.strokeStyle = '#8a4a22'; ctx.lineWidth = 10; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(28, -18); ctx.quadraticCurveTo(40, -34, 44, -44); ctx.stroke();
-  const hg = ctx.createRadialGradient(44, -50, 2, 48, -48, 16);
-  hg.addColorStop(0, '#b8763a'); hg.addColorStop(1, '#7a4a1e');
-  ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(48, -50, 15, 0, Math.PI * 2); ctx.fill();
-  /* beak + wattle + eye */
-  poly([[60, -54], [76, -48], [60, -44]], '#e8913a');
-  ctx.fillStyle = '#c92a2a'; ctx.beginPath(); ctx.ellipse(58, -38, 4, 8, 0.3, 0, Math.PI * 2); ctx.fill();
-  circle(52, -54, 3, '#1c1006'); circle(53, -55, 1.2, '#fff');
-  /* red head crest */
-  ctx.fillStyle = '#c92a2a'; ctx.beginPath(); ctx.ellipse(46, -64, 7, 4, -0.4, 0, Math.PI * 2); ctx.fill();
-  /* legs mid-stride */
-  const sw = Math.sin(t * 9);
-  ctx.strokeStyle = '#e8913a'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-8, 26); ctx.lineTo(-8 + sw * 16, 44); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(10, 26); ctx.lineTo(10 - sw * 16, 44); ctx.stroke();
+  // legs mid-stride
+  ctx.strokeStyle = '#d98a2e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  const l1 = Math.sin(run * 6) * 12, l2 = Math.sin(run * 6 + Math.PI) * 12;
+  ctx.beginPath(); ctx.moveTo(-6, 30); ctx.lineTo(-6 + l1, 46); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(8, 30); ctx.lineTo(8 + l2, 46); ctx.stroke();
+  // body
+  const bg = ctx.createRadialGradient(-8, -8, 4, 0, 0, 42); bg.addColorStop(0, '#a8763a'); bg.addColorStop(0.6, '#7a4a1e'); bg.addColorStop(1, '#4a2a0e');
+  ctx.fillStyle = bg; ctx.beginPath(); ctx.ellipse(0, 0, 34, 30, -0.12, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(60,30,5,0.5)'; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 3; i++){ ctx.beginPath(); ctx.arc(0, 4, 20 + i * 4, 0.3, Math.PI - 0.3); ctx.stroke(); }
+  // wing tucked back
+  ctx.fillStyle = '#5a3410'; ctx.beginPath(); ctx.ellipse(-12, -2, 20, 11, -0.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#8a5a2a'; ctx.beginPath(); ctx.ellipse(-12, -4, 14, 7, -0.5, 0, Math.PI * 2); ctx.fill();
+  // neck + head
+  ctx.fillStyle = '#8a5a2a'; ctx.beginPath(); ctx.ellipse(22, -26, 8, 16, 0.25, 0, Math.PI * 2); ctx.fill();
+  const hg = ctx.createRadialGradient(28, -44, 2, 28, -40, 16); hg.addColorStop(0, '#c98a5a'); hg.addColorStop(1, '#7a3a1e');
+  ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(28, -40, 12, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ff8a2a'; ctx.beginPath(); ctx.moveTo(38, -42); ctx.lineTo(50, -38); ctx.lineTo(38, -35); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#e83a2e'; ctx.beginPath(); ctx.ellipse(36, -32, 3, 6, 0.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(31, -44, 3.4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(32, -44, 1.8, 0, Math.PI * 2); ctx.fill();
+  // streaming feathers
+  feather(-46, -18, 7, -0.6 + run * 0.2, '#e8d8b0'); feather(-52, -6, 6, -0.2, '#d9c898');
   ctx.restore();
 }
-/* Farmer Hank, lunging: one arm reaching, hat sliding off, sweat flying. */
-function drawFarmer(x, y, s, t, flip) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(flip ? -s : s, s);
-  const lg = Math.sin(t * 8);
-  /* legs lunging */
-  ctx.strokeStyle = '#2a3a5a'; ctx.lineWidth = 13; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-6, -6); ctx.lineTo(-26 + lg * 6, 46); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(8, -6); ctx.lineTo(30 - lg * 6, 44); ctx.stroke();
-  ctx.fillStyle = '#5a3410';
-  ctx.beginPath(); ctx.ellipse(-28 + lg * 6, 48, 12, 6, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(32 - lg * 6, 46, 12, 6, 0, 0, Math.PI * 2); ctx.fill();
-  /* overalls body, leaning forward */
-  ctx.save(); ctx.rotate(0.22);
-  const og = ctx.createLinearGradient(-20, -70, 20, 10, 0, 0);
-  ctx.fillStyle = '#3a5a8a';
-  ctx.beginPath(); ctx.ellipse(0, -34, 26, 40, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#c94a3a';
-  ctx.beginPath(); ctx.ellipse(0, -58, 24, 18, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f5d9a0'; ctx.fillRect(-14, -66, 5, 26); ctx.fillRect(8, -66, 5, 26);
-  /* reaching arm forward, other pumping back */
-  ctx.strokeStyle = '#c94a3a'; ctx.lineWidth = 11;
-  ctx.beginPath(); ctx.moveTo(18, -52); ctx.lineTo(52, -62); ctx.stroke();
-  circle(54, -62, 7, '#f5d9a0');
-  ctx.beginPath(); ctx.moveTo(-20, -50); ctx.lineTo(-44, -28); ctx.stroke();
-  ctx.restore();
-  /* head + hat sliding off */
-  circle(14, -88, 15, '#f5d9a0');
-  ctx.fillStyle = '#1c1006'; circle(19, -90, 2.5, '#1c1006');
-  ctx.fillStyle = '#8a5a22';
-  ctx.beginPath(); ctx.ellipse(8, -102 + Math.sin(t * 8) * 2, 26, 7, -0.25, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(10, -108, 13, 8, -0.25, 0, Math.PI * 2); ctx.fill();
-  /* sweat drops flying */
-  ctx.fillStyle = '#bfe0f5';
-  circle(34, -104, 3.5, '#bfe0f5'); circle(44, -96, 2.5, '#bfe0f5');
-  /* motion lines behind boots */
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2.5;
-  for (let i = 0; i < 3; i++) {
-    ctx.beginPath(); ctx.moveTo(-52 - i * 8, 20 + i * 12); ctx.lineTo(-34 - i * 8, 20 + i * 12); ctx.stroke();
-  }
-  ctx.restore();
-}
-/* Biscuit the dog, leaping mid-air: all legs tucked, ears flying, mouth open mid-bark. */
-function drawDog(x, y, s, t, flip) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(flip ? -s : s, s);
-  const arc = Math.sin(t * 6) * 4;
-  ctx.save(); ctx.rotate(-0.12);
-  const dg = ctx.createLinearGradient(-30, -20, 30, 10, 0, 0);
-  ctx.fillStyle = '#8a5a22';
-  ctx.beginPath(); ctx.ellipse(0, 0, 34, 16, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#c9a86a'; ctx.beginPath(); ctx.ellipse(6, 6, 22, 9, 0, 0, Math.PI * 2); ctx.fill();
-  /* tail wagging up */
-  ctx.strokeStyle = '#8a5a22'; ctx.lineWidth = 7; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-32, -6); ctx.quadraticCurveTo(-48, -26, -40, -34 + arc); ctx.stroke();
-  /* legs tucked in leap */
-  ctx.strokeStyle = '#6b4218'; ctx.lineWidth = 7;
-  ctx.beginPath(); ctx.moveTo(20, 8); ctx.lineTo(34, 20); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(12, 10); ctx.lineTo(22, 24); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-18, 8); ctx.lineTo(-30, 20); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-24, 6); ctx.lineTo(-38, 16); ctx.stroke();
-  /* head + flying ears + open mouth */
-  ctx.fillStyle = '#8a5a22'; ctx.beginPath(); ctx.arc(36, -12, 13, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#5d3410';
-  ctx.beginPath(); ctx.ellipse(28, -24, 12, 5, -0.7 + arc * 0.02, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#3a2410'; ctx.beginPath(); ctx.ellipse(46, -4, 9, 5, 0.3, 0, Math.PI * 2); ctx.fill();
-  circle(40, -16, 2.5, '#1c1006');
-  ctx.fillStyle = '#c92a2a'; ctx.beginPath(); ctx.ellipse(48, 0, 5, 3, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  /* motion arc under him */
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(0, 34, 40, 0.15, Math.PI - 0.15); ctx.stroke();
-  ctx.restore();
-}
-/* Chicken scattering, wings up, feathers in the air. */
-function drawChicken(x, y, s, t, flip, tint) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(flip ? -s : s, s);
-  const fl = Math.sin(t * 14) * 0.5;
-  ctx.fillStyle = tint || '#f5ead0';
-  ctx.beginPath(); ctx.ellipse(0, 0, 20, 16, -0.2, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(180,120,50,0.6)';
-  ctx.beginPath(); ctx.ellipse(-4, 4, 12, 7, -0.2, 0, Math.PI * 2); ctx.fill();
-  /* wings UP flapping */
-  ctx.save(); ctx.translate(-4, -6); ctx.rotate(-1.1 + fl);
-  ctx.fillStyle = tint || '#f5ead0';
-  ctx.beginPath(); ctx.ellipse(0, -12, 8, 16, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  ctx.save(); ctx.translate(6, -6); ctx.rotate(-0.7 - fl);
-  ctx.fillStyle = '#e8d5b0';
-  ctx.beginPath(); ctx.ellipse(0, -10, 7, 14, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  /* head + comb + beak, leaning away */
-  circle(16, -14, 9, tint || '#f5ead0');
-  ctx.fillStyle = '#c92a2a';
-  ctx.beginPath(); ctx.ellipse(16, -24, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
-  poly([[24, -16], [32, -13], [24, -10]], '#e8913a');
-  circle(19, -16, 2, '#1c1006');
-  /* running feet */
-  ctx.strokeStyle = '#e8913a'; ctx.lineWidth = 3;
-  const sw = Math.sin(t * 14);
-  ctx.beginPath(); ctx.moveTo(-4, 14); ctx.lineTo(-4 + sw * 8, 24); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(6, 14); ctx.lineTo(6 - sw * 8, 24); ctx.stroke();
-  /* feathers flying */
-  ctx.fillStyle = 'rgba(245,234,208,0.9)';
-  ctx.beginPath(); ctx.ellipse(-26, -22, 5, 3, 0.8, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(-32, -8, 4, 2.5, -0.5, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-}
-/* Waffles the duck surfing a plank. */
-function drawDuck(x, y, s, t) {
+function drawHank(x, y, s, opt){
+  opt = opt || {};
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  /* plank under him, tilted, spray behind */
-  ctx.save(); ctx.rotate(0.12);
-  ctx.fillStyle = '#8a5a22'; rr(-34, 16, 68, 10, 4, '#8a5a22');
-  ctx.fillStyle = '#c9a86a'; ctx.fillRect(-30, 18, 60, 3);
-  ctx.restore();
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
-  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(-44 - i * 8, 10 + i * 4, 6, 3, 0, 0, Math.PI * 2); ctx.fill(); }
-  /* duck body, leaning into the surf */
-  ctx.fillStyle = '#7a5a3a';
-  ctx.beginPath(); ctx.ellipse(0, 0, 22, 15, -0.15, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#a8763e'; ctx.beginPath(); ctx.ellipse(-2, -4, 14, 9, -0.15, 0, Math.PI * 2); ctx.fill();
-  circle(18, -16, 10, '#5a7a3a');
-  poly([[26, -18], [38, -14], [26, -10]], '#e8913a');
-  circle(21, -18, 2, '#1c1006');
-  ctx.strokeStyle = '#e8913a'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(-6, 12); ctx.lineTo(-2, 18); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(6, 12); ctx.lineTo(10, 18); ctx.stroke();
-  ctx.restore();
-}
-/* Bramble the goat leaping a fence, hay flying. */
-function drawGoat(x, y, s, t, flip) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(flip ? -s : s, s);
-  ctx.fillStyle = '#9a9a8a';
-  ctx.beginPath(); ctx.ellipse(0, 0, 30, 16, -0.2, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#c9c9b8'; ctx.beginPath(); ctx.ellipse(4, 6, 18, 8, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#7a7a6a'; ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.moveTo(18, 8); ctx.lineTo(30, 22); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(10, 10); ctx.lineTo(16, 24); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-16, 8); ctx.lineTo(-28, 20); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-22, 6); ctx.lineTo(-36, 14); ctx.stroke();
-  ctx.fillStyle = '#9a9a8a'; ctx.beginPath(); ctx.arc(32, -14, 11, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#c9a86a'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.arc(28, -24, 8, Math.PI, Math.PI * 1.8); ctx.stroke();
-  ctx.beginPath(); ctx.arc(38, -24, 8, Math.PI * 1.2, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = '#f5ead0'; ctx.beginPath(); ctx.ellipse(40, -8, 7, 5, 0, 0, Math.PI * 2); ctx.fill();
-  circle(35, -17, 2, '#1c1006');
-  ctx.fillStyle = '#e8d96a';
-  ctx.beginPath(); ctx.ellipse(-34, -26, 6, 3, 0.8, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(-44, -14, 5, 2.5, -0.4, 0, Math.PI * 2); ctx.fill();
+  shadow(0, 78, 30, 6);
+  const lunge = opt.lunge ? 14 : 0;
+  // legs lunging
+  ctx.strokeStyle = '#2a4a8a'; ctx.lineWidth = 11; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-6, 34); ctx.lineTo(-26 - lunge, 76); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(8, 34); ctx.lineTo(30, 76); ctx.stroke();
+  ctx.fillStyle = '#5a3410'; ctx.beginPath(); ctx.ellipse(-28 - lunge, 76, 10, 5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(30, 76, 10, 5, 0, 0, Math.PI * 2); ctx.fill();
+  // overalls + red shirt
+  const og = ctx.createLinearGradient(0, -20, 0, 40); og.addColorStop(0, '#3a6ac8'); og.addColorStop(1, '#24407a');
+  ctx.fillStyle = og; rr(-20, 2, 40, 36, 8); ctx.fill();
+  const sg = ctx.createLinearGradient(0, -34, 0, 0); sg.addColorStop(0, '#e84a3a'); sg.addColorStop(1, '#a81e12');
+  ctx.fillStyle = sg; rr(-22, -34, 44, 28, 8); ctx.fill();
+  ctx.fillStyle = '#ffd24a'; ctx.fillRect(-14, 2, 5, 5); ctx.fillRect(9, 2, 5, 5);
+  // reaching arm + pumping arm
+  ctx.strokeStyle = '#e84a3a'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(18, -24); ctx.lineTo(44 + lunge, -34); ctx.stroke();
+  ctx.fillStyle = '#f7c898'; ctx.beginPath(); ctx.arc(46 + lunge, -35, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-18, -24); ctx.lineTo(-38, -6); ctx.stroke();
+  // head + hat sliding off
+  ctx.fillStyle = '#f7c898'; ctx.beginPath(); ctx.arc(0, -48, 13, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-4, -51, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(-3, -51, 1.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(5, -51, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(6, -51, 1.2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#7a3a1e'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, -40, 6, 0.2, Math.PI - 0.6); ctx.stroke();
+  ctx.save(); ctx.translate(-4, -60); ctx.rotate(-0.35);
+  ctx.fillStyle = '#8a6a2a'; ctx.beginPath(); ctx.ellipse(0, 0, 20, 5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#a8842e'; ctx.beginPath(); ctx.ellipse(0, -8, 11, 8, 0, Math.PI, 0); ctx.fill(); ctx.restore();
+  // sweat drop flying
+  ctx.fillStyle = '#bfe3f7'; ctx.beginPath(); ctx.ellipse(22, -62, 3, 5, 0.4, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
-/* Percy the pig, tripping over a pumpkin. */
-function drawPig(x, y, s, t) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.rotate(0.18);
-  ctx.fillStyle = '#f5a0b0';
-  ctx.beginPath(); ctx.ellipse(0, 0, 30, 20, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f5c0cc'; ctx.beginPath(); ctx.ellipse(4, 8, 18, 9, 0, 0, Math.PI * 2); ctx.fill();
-  circle(28, -10, 13, '#f5a0b0');
-  ctx.fillStyle = '#e87a90'; ctx.beginPath(); ctx.ellipse(40, -8, 6, 5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#c92a5a'; circle(38, -9, 1.4, '#c92a5a'); circle(42, -9, 1.4, '#c92a5a');
-  circle(30, -14, 2.5, '#1c1006');
-  ctx.fillStyle = '#f5a0b0';
-  ctx.beginPath(); ctx.ellipse(20, -22, 7, 4, -0.5, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#e87a90'; ctx.lineWidth = 5;
-  const sw = Math.sin(t * 10);
-  ctx.beginPath(); ctx.moveTo(-18, 16); ctx.lineTo(-26 + sw * 6, 28); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-6, 18); ctx.lineTo(-2, 30); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(12, 18); ctx.lineTo(22 - sw * 6, 28); ctx.stroke();
-  ctx.restore();
-  /* dust puff where his snout nearly hit */
-  ctx.fillStyle = 'rgba(210,180,140,0.8)';
-  ctx.beginPath(); ctx.ellipse(x + 52, y + 34, 16, 7, 0, 0, Math.PI * 2); ctx.fill();
-}
-/* Cook Marge, stirring fast: ladle mid-scoop, steam billowing. */
-function drawMarge(x, y, s, t) {
+function drawDog(x, y, s, opt){
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  const sw = Math.sin(t * 10);
-  /* dress + purple apron */
-  ctx.fillStyle = '#5a3a6a';
-  ctx.beginPath(); ctx.moveTo(-22, -30); ctx.quadraticCurveTo(-28, 30, -30, 52); ctx.lineTo(30, 52); ctx.quadraticCurveTo(28, 30, 22, -30); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#7a4a9a';
-  ctx.beginPath(); ctx.moveTo(-16, -28); ctx.lineTo(16, -28); ctx.lineTo(22, 40); ctx.lineTo(-22, 40); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#f5d9a0'; ctx.fillRect(-16, -28, 32, 6);
-  /* head + bun + kerchief */
-  circle(0, -52, 14, '#f5d9a0');
-  ctx.fillStyle = '#8a8a8a'; ctx.beginPath(); ctx.arc(0, -62, 9, Math.PI, 0); ctx.fill();
-  ctx.fillStyle = '#c92a5a'; ctx.beginPath(); ctx.ellipse(0, -64, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
-  circle(5, -54, 2, '#1c1006');
-  /* stirring arm, ladle mid-scoop circling */
-  ctx.strokeStyle = '#f5d9a0'; ctx.lineWidth = 9; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(16, -22); ctx.lineTo(34 + sw * 8, 2); ctx.stroke();
-  ctx.strokeStyle = '#c9c9c9'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(34 + sw * 8, 2); ctx.lineTo(44 + sw * 10, 18); ctx.stroke();
-  ctx.fillStyle = '#b8b8b8'; ctx.beginPath(); ctx.ellipse(46 + sw * 10, 22, 7, 5, 0.5, 0, Math.PI * 2); ctx.fill();
-  /* other hand holding the pot edge */
-  ctx.strokeStyle = '#f5d9a0'; ctx.lineWidth = 9;
-  ctx.beginPath(); ctx.moveTo(-16, -22); ctx.lineTo(-30, 4); ctx.stroke();
-  /* steam curls */
-  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 3;
-  for (let i = 0; i < 3; i++) {
-    ctx.beginPath();
-    ctx.moveTo(44 + i * 12 + sw * 4, 8);
-    ctx.quadraticCurveTo(40 + i * 12 + sw * 6, -12, 48 + i * 12 + sw * 2, -30 - i * 4);
-    ctx.stroke();
-  }
+  ctx.rotate(-0.15);
+  // legs tucked / stretched in leap
+  ctx.strokeStyle = '#8a5a2a'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-14, 6); ctx.lineTo(-26, -6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-6, 8); ctx.lineTo(-16, 16); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(14, 6); ctx.lineTo(28, -4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(20, 8); ctx.lineTo(30, 14); ctx.stroke();
+  const g = ctx.createLinearGradient(-30, 0, 30, 0); g.addColorStop(0, '#a8763a'); g.addColorStop(1, '#6a3a12');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, 30, 13, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#c98a3a'; ctx.beginPath(); ctx.ellipse(30, -6, 13, 10, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#3a2410'; ctx.beginPath(); ctx.ellipse(40, -4, 5, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(33, -9, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(34, -9, 1.2, 0, Math.PI * 2); ctx.fill();
+  // ears flying back
+  ctx.fillStyle = '#5a3410'; ctx.beginPath(); ctx.ellipse(22, -14, 9, 4, -0.7, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(28, -13, 8, 4, -0.4, 0, Math.PI * 2); ctx.fill();
+  // tail up
+  ctx.strokeStyle = '#8a5a2a'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-28, -4); ctx.quadraticCurveTo(-40, -16, -34, -24); ctx.stroke();
+  // bark lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(46, -12); ctx.lineTo(52, -16); ctx.moveTo(47, -4); ctx.lineTo(54, -4); ctx.stroke();
   ctx.restore();
 }
-/* Henrietta the hen, waving a lit lantern, mouth open shouting. */
-function drawHenrietta(x, y, s, t) {
+function drawChicken(x, y, s, col, flap){
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  const wv = Math.sin(t * 8) * 0.4;
-  ctx.fillStyle = '#e8d5b0';
-  ctx.beginPath(); ctx.ellipse(0, 0, 18, 22, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#c9a86a'; ctx.beginPath(); ctx.ellipse(0, 10, 11, 9, 0, 0, Math.PI * 2); ctx.fill();
-  circle(0, -28, 10, '#e8d5b0');
-  ctx.fillStyle = '#c92a2a';
-  ctx.beginPath(); ctx.ellipse(0, -38, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
-  poly([[9, -30], [17, -27], [9, -24]], '#e8913a');
-  circle(4, -30, 2, '#1c1006');
-  /* wing up waving */
-  ctx.save(); ctx.translate(14, -10); ctx.rotate(-1.2 + wv);
-  ctx.fillStyle = '#d9c49a'; ctx.beginPath(); ctx.ellipse(0, -12, 6, 14, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  /* lantern in the other wing */
-  ctx.strokeStyle = '#8a5a22'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(-14, -6); ctx.lineTo(-30, 6); ctx.stroke();
-  ctx.save(); ctx.translate(-32, 14);
-  ctx.fillStyle = '#3a2410'; rr(-8, -12, 16, 24, 3, '#3a2410');
-  ctx.fillStyle = '#ffd76a'; rr(-5, -8, 10, 16, 2, '#ffd76a');
-  ctx.fillStyle = 'rgba(255,215,106,0.35)'; ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
+  ctx.fillStyle = col || '#f7f0e0'; ctx.beginPath(); ctx.ellipse(0, 0, 14, 11, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = col || '#f7f0e0'; ctx.beginPath(); ctx.arc(10, -10, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e83a2e'; ctx.beginPath(); ctx.moveTo(8, -16); ctx.lineTo(11, -20); ctx.lineTo(14, -16); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ff8a2a'; ctx.beginPath(); ctx.moveTo(16, -10); ctx.lineTo(22, -8); ctx.lineTo(16, -6); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(12, -11, 1.4, 0, Math.PI * 2); ctx.fill();
+  // wings up flapping
+  ctx.save(); ctx.translate(-4, -4); ctx.rotate(flap ? -1.1 : -0.4);
+  ctx.fillStyle = '#e8d8b8'; ctx.beginPath(); ctx.ellipse(-8, -6, 11, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  ctx.strokeStyle = '#ff8a2e'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(-4, 10); ctx.lineTo(-8, 16); ctx.moveTo(4, 10); ctx.lineTo(8, 16); ctx.stroke();
   ctx.restore();
 }
-/* Gus the goose hauling a hay bale on his shoulder, straining. */
-function drawGus(x, y, s, t) {
+function drawDuck(x, y, s){
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  const strain = Math.sin(t * 6) * 2;
-  /* hay bale on shoulder */
-  ctx.save(); ctx.translate(-6, -52 + strain); ctx.rotate(-0.15);
-  ctx.fillStyle = '#d9b84a'; rr(-26, -12, 52, 24, 5, '#d9b84a');
-  ctx.strokeStyle = '#8a6a1a'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-26, -4); ctx.lineTo(26, -4); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-26, 4); ctx.lineTo(26, 4); ctx.stroke();
-  ctx.restore();
-  /* goose body leaning under the load */
-  ctx.fillStyle = '#f5f5f0';
-  ctx.beginPath(); ctx.ellipse(0, -6, 20, 26, 0.15, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#d9d9d0'; ctx.beginPath(); ctx.ellipse(-4, 4, 12, 14, 0.15, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#f5f5f0'; ctx.lineWidth = 9; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(12, -26); ctx.quadraticCurveTo(22, -40, 24, -50); ctx.stroke();
-  circle(26, -54, 9, '#f5f5f0');
-  poly([[34, -56], [44, -52], [34, -48]], '#e8913a');
-  circle(29, -56, 2, '#1c1006');
-  /* straining wing up holding the bale */
-  ctx.strokeStyle = '#f5f5f0'; ctx.lineWidth = 8;
-  ctx.beginPath(); ctx.moveTo(-8, -24); ctx.lineTo(-14, -44); ctx.stroke();
-  /* feet stepping */
-  ctx.strokeStyle = '#e8913a'; ctx.lineWidth = 4;
-  const sw = Math.sin(t * 6);
-  ctx.beginPath(); ctx.moveTo(-6, 18); ctx.lineTo(-6 + sw * 8, 32); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(6, 18); ctx.lineTo(6 - sw * 8, 32); ctx.stroke();
+  ctx.fillStyle = '#f7f0e0'; ctx.beginPath(); ctx.ellipse(0, 0, 16, 11, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e8b83a'; ctx.beginPath(); ctx.arc(12, -10, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ff8a2a'; ctx.beginPath(); ctx.ellipse(21, -9, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(14, -12, 1.6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#c98a2e'; ctx.beginPath(); ctx.ellipse(-2, -8, 10, 5, -0.4, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ff8a2e'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(-4, 10); ctx.lineTo(-8, 15); ctx.moveTo(5, 10); ctx.lineTo(9, 15); ctx.stroke();
   ctx.restore();
 }
-/* Daffodil the duck peeking from behind a sack, eyes wide. */
-function drawDaffodil(x, y, s, t) {
+function drawMarge(x, y, s, stirring){
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  ctx.fillStyle = '#f5d76a';
-  ctx.beginPath(); ctx.ellipse(0, 0, 16, 13, 0, 0, Math.PI * 2); ctx.fill();
-  circle(10, -14, 9, '#f5d76a');
-  poly([[18, -16], [28, -13], [18, -10]], '#e8913a');
-  circle(13, -17, 2.5, '#1c1006'); circle(14, -18, 1, '#fff');
-  ctx.fillStyle = '#f5d76a';
-  ctx.beginPath(); ctx.ellipse(-8, -10, 8, 5, -0.6, 0, Math.PI * 2); ctx.fill();
+  shadow(0, 66, 26, 5);
+  ctx.strokeStyle = '#6a3a5a'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-8, 24); ctx.lineTo(-16, 64); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(8, 24); ctx.lineTo(16, 64); ctx.stroke();
+  const g = ctx.createLinearGradient(0, -30, 0, 30); g.addColorStop(0, '#8a5aa8'); g.addColorStop(1, '#5a3a7a');
+  ctx.fillStyle = g; rr(-18, -28, 36, 54, 10); ctx.fill();
+  ctx.fillStyle = '#f7e8f0'; rr(-13, -18, 26, 40, 6); ctx.fill();
+  ctx.fillStyle = '#e8b83a'; ctx.beginPath(); ctx.arc(0, -8, 4, 0, Math.PI * 2); ctx.fill();
+  // stirring arm, ladle mid-scoop
+  ctx.strokeStyle = '#f7c898'; ctx.lineWidth = 8; ctx.lineCap = 'round';
+  const sw = stirring ? Math.sin(S.t * 6) * 8 : 0;
+  ctx.beginPath(); ctx.moveTo(14, -16); ctx.lineTo(30 + sw, 2); ctx.stroke();
+  ctx.strokeStyle = '#8a8a98'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(30 + sw, 2); ctx.lineTo(38 + sw, 12); ctx.stroke();
+  ctx.beginPath(); ctx.arc(40 + sw, 16, 5, 0, Math.PI * 2); ctx.stroke();
+  // head, hair bun, scarf
+  ctx.fillStyle = '#f7c898'; ctx.beginPath(); ctx.arc(0, -42, 12, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#8a8a98'; ctx.beginPath(); ctx.arc(0, -50, 12, Math.PI, 0); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -56, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(-4, -44, 1.6, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(5, -44, 1.6, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#7a3a1e'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, -38, 4, 0.3, Math.PI - 0.3); ctx.stroke();
   ctx.restore();
+}
+function drawPig(x, y, s, trip){
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.rotate(trip ? -0.25 : 0);
+  const g = ctx.createLinearGradient(0, -14, 0, 14); g.addColorStop(0, '#f7a8b8'); g.addColorStop(1, '#d9788a');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, 22, 14, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f7a8b8'; ctx.beginPath(); ctx.arc(20, -4, 9, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e88a9a'; ctx.beginPath(); ctx.ellipse(28, -3, 5, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(22, -7, 1.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f7a8b8'; ctx.beginPath(); ctx.moveTo(14, -12); ctx.lineTo(16, -19); ctx.lineTo(20, -12); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#c96a7a'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-12, 12); ctx.lineTo(-16, 18); ctx.moveTo(12, 12); ctx.lineTo(16, 18); ctx.stroke();
+  if (trip) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(26, -18); ctx.lineTo(32, -22); ctx.moveTo(27, -12); ctx.lineTo(34, -12); ctx.stroke(); }
+  ctx.restore();
+}
+function drawGoat(x, y, s){
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.strokeStyle = '#e8e0d0'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-12, 4); ctx.lineTo(-20, -8); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(12, 4); ctx.lineTo(20, -6); ctx.stroke();
+  ctx.fillStyle = '#f7f0e0'; ctx.beginPath(); ctx.ellipse(0, 0, 20, 11, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f7f0e0'; ctx.beginPath(); ctx.arc(18, -8, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#8a6a3a'; ctx.beginPath(); ctx.moveTo(14, -14); ctx.lineTo(12, -22); ctx.lineTo(17, -15); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(20, -15); ctx.lineTo(21, -23); ctx.lineTo(24, -15); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(20, -9, 1.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e8d8b0'; ctx.beginPath(); ctx.ellipse(8, 8, 8, 5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+function drawPumpkin(x, y, s, roll){
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.rotate(roll || 0);
+  const g = ctx.createRadialGradient(-4, -6, 2, 0, 0, 20); g.addColorStop(0, '#ff9a3a'); g.addColorStop(1, '#c95a12');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, 19, 15, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,50,5,0.6)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.ellipse(0, 0, 12, 15, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 0, 5, 15, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = '#5a7a2a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -14); ctx.quadraticCurveTo(4, -20, 8, -19); ctx.stroke();
+  ctx.restore();
+}
+function drawCorn(x, y, s){
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = '#ffd24a'; ctx.beginPath(); ctx.ellipse(0, 0, 6, 9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#c98a12'; ctx.lineWidth = 1;
+  for (let i = -1; i <= 1; i++){ ctx.beginPath(); ctx.moveTo(i * 3, -7); ctx.lineTo(i * 3, 7); ctx.stroke(); }
+  ctx.fillStyle = '#7ab83a'; ctx.beginPath(); ctx.ellipse(-5, 6, 5, 2.5, -0.6, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(5, 6, 5, 2.5, 0.6, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+function drawLantern(x, y, s, lit){
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  if (lit) { const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 26); g.addColorStop(0, 'rgba(255,200,80,0.75)'); g.addColorStop(1, 'rgba(255,200,80,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = '#3a2a18'; rr(-7, -12, 14, 24, 4); ctx.fill();
+  ctx.fillStyle = lit ? '#ffd24a' : '#8a7a5a'; rr(-4, -8, 8, 16, 2); ctx.fill();
+  ctx.fillStyle = '#3a2a18'; ctx.fillRect(-8, -14, 16, 3); ctx.fillRect(-8, 11, 16, 3);
+  ctx.restore();
+}
+function drawMoon(x, y, r){
+  const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r * 2.2); g.addColorStop(0, 'rgba(255,244,200,0.9)'); g.addColorStop(1, 'rgba(255,244,200,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(200,180,130,0.5)'; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.2, r * 0.18, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + r * 0.25, y + r * 0.3, r * 0.13, 0, Math.PI * 2); ctx.fill();
+}
+function drawFence(x, y, w, h, posts){
+  ctx.fillStyle = '#8a5a2a';
+  for (let i = 0; i <= posts; i++){ const px = x + (w / posts) * i; ctx.fillRect(px - 3, y - h, 6, h + 14); ctx.beginPath(); ctx.moveTo(px - 4, y - h); ctx.lineTo(px, y - h - 7); ctx.lineTo(px + 4, y - h); ctx.fill(); }
+  ctx.fillStyle = '#a8763a'; ctx.fillRect(x, y - h + 6, w, 7); ctx.fillRect(x, y - h + 22, w, 7);
+  ctx.fillStyle = 'rgba(255,220,150,0.25)'; ctx.fillRect(x, y - h + 6, w, 2);
+}
+/* ---- HUD: ONE shared renderer, same y-coords on EVERY leg (R10 fix) ----
+   The barn leg previously drew its own right cluster ~25-30px too high, so the
+   hearts were clipped at y~0 and the HANK/GOBBLE meters were off-frame. The fix:
+   every leg — play, barn, and the staged shots — calls this one drawHUD with the
+   same layout. All elements sit inside the 1280x720 frame with padding. */
+function drawHUD(o){
+  o = o || {};
+  const score = o.score != null ? o.score : S.score;
+  const corn = o.corn != null ? o.corn : S.corn;
+  const leg = o.leg != null ? o.leg : S.leg;
+  const lives = o.lives != null ? o.lives : S.lives;
+  const combo = o.combo != null ? o.combo : S.combo;
+  const hank = o.hank != null ? o.hank : S.hank;
+  const gob = o.gobble != null ? o.gobble : S.gobble;
+  const burst = o.burst != null ? o.burst : S.burst;
+  // slim top bar, 0..56
+  ctx.fillStyle = grad(0, 0, W, 56, 'rgba(30,16,6,0.92)', 'rgba(30,16,6,0.78)', true);
+  ctx.fillRect(0, 0, W, 56);
+  ctx.fillStyle = 'rgba(255,210,120,0.35)'; ctx.fillRect(0, 56, W, 2);
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.font = 'bold 20px system-ui, sans-serif'; ctx.fillStyle = '#ffe9b0';
+  ctx.fillText('SCORE ' + score, 16, 20);
+  ctx.fillStyle = '#ffd24a'; ctx.fillText('CORN ' + corn, 16, 42);
+  if (combo > 1) { ctx.fillStyle = '#ff9a3a'; ctx.font = 'bold 18px system-ui, sans-serif'; ctx.fillText('COMBO x' + combo, 190, 20); }
+  // centre leg banner
+  const legName = LEGS[leg - 1].name.toUpperCase();
+  ctx.font = 'bold 17px system-ui, sans-serif';
+  const bw = ctx.measureText('LEG ' + leg + '/7 ' + legName).width + 28;
+  ctx.fillStyle = 'rgba(20,12,6,0.88)'; rr((W - bw) / 2, 8, bw, 40, 8); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,220,150,0.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#ffe9b0'; ctx.textAlign = 'center';
+  ctx.fillText('LEG ' + leg + '/7 ' + legName, W / 2, 29);
+  ctx.textAlign = 'left';
+  // ---- right cluster: SAME coordinates on every leg ----
+  // row 1 (y 10..30): three hearts, then BURST pill, then SOUND pill
+  for (let i = 0; i < 3; i++) heart(972 + i * 28, 20, 20, i < lives);
+  pill(1052, 8, 'BURST x' + burst, 13, '#ffe9b0', 'rgba(20,12,6,0.9)', 7);
+  pill(1168, 8, S.muted ? 'MUTED [M]' : 'SOUND [M]', 13, '#ffe9b0', 'rgba(20,12,6,0.9)', 7);
+  // row 2 (y 34..52): HANK red bar + GOBBLE green bar, stacked, fully in-frame
+  meter(1010, 36, 84, 7, hank, '#e83a2e', 'HANK');
+  meter(1010, 47, 84, 7, gob, '#4ac84a', 'GOBBLE');
+  // distance strip under the bar
+  const frac = S.screen === 'play' ? Math.min(1, S.dist / S.legLen) : 0;
+  ctx.fillStyle = 'rgba(20,12,6,0.55)'; ctx.fillRect(0, 58, W, 5);
+  ctx.fillStyle = '#ffd24a'; ctx.fillRect(0, 58, W * frac, 5);
 }
 
-/* ---------- props ---------- */
-function drawOven(x, y, w, h, t) {
-  /* big stone oven with two glowing doors, flames licking, sparks rising */
-  const g = grad(x, y, x, y + h, [[0, '#5a3a22'], [0.5, '#7a4a26'], [1, '#3a2410']]);
-  rr(x, y, w, h, 10, g);
-  ctx.strokeStyle = '#2a1a08'; ctx.lineWidth = 4; ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
-  /* chimney */
-  ctx.fillStyle = '#4a2a14'; ctx.fillRect(x + w * 0.36, y - 46, w * 0.28, 50);
-  ctx.fillStyle = '#2a1a08'; ctx.fillRect(x + w * 0.32, y - 52, w * 0.36, 10);
-  /* two glowing doors */
-  for (let d = 0; d < 2; d++) {
-    const dx = x + 18 + d * (w / 2 - 6), dw = w / 2 - 30, dy = y + h * 0.42, dh = h * 0.42;
-    ctx.fillStyle = '#1c0e04'; rr(dx, dy, dw, dh, 8, '#1c0e04');
-    const fg = ctx.createRadialGradient(dx + dw / 2, dy + dh / 2, 4, dx + dw / 2, dy + dh / 2, dw * 0.7);
-    fg.addColorStop(0, '#ffe9a0'); fg.addColorStop(0.5, '#f59a3a'); fg.addColorStop(1, '#c95a1a');
-    ctx.fillStyle = fg; rr(dx + 5, dy + 5, dw - 10, dh - 10, 6, fg);
-    /* flames licking */
-    ctx.fillStyle = 'rgba(255,200,80,0.9)';
-    for (let f = 0; f < 4; f++) {
-      const fx = dx + 12 + f * (dw - 24) / 3, fh = 14 + Math.sin(t * 9 + f * 2 + d) * 8;
-      ctx.beginPath(); ctx.moveTo(fx - 6, dy + dh - 8);
-      ctx.quadraticCurveTo(fx, dy + dh - 8 - fh, fx + 6, dy + dh - 8); ctx.closePath(); ctx.fill();
-    }
-    ctx.fillStyle = '#3a2410'; ctx.fillRect(dx + dw / 2 - 4, dy + dh / 2 - 4, 8, 8);
-  }
-  /* heat shimmer + sparks */
-  ctx.strokeStyle = 'rgba(255,200,120,0.4)'; ctx.lineWidth = 2;
-  for (let i = 0; i < 3; i++) {
-    ctx.beginPath();
-    ctx.moveTo(x + 30 + i * 60, y - 6);
-    ctx.quadraticCurveTo(x + 36 + i * 60, y - 26 - Math.sin(t * 6 + i) * 6, x + 30 + i * 60, y - 44);
-    ctx.stroke();
-  }
-  ctx.fillStyle = '#ffcf5a';
-  for (let i = 0; i < 6; i++) {
-    const sx = x + ((i * 47 + t * 30) % w), sy = y - 10 - ((i * 31 + t * 55) % 90);
-    circle(sx, sy, 2 + (i % 2), '#ffcf5a');
-  }
-  /* warm glow spilling on the floor */
-  const gl = ctx.createRadialGradient(x + w / 2, y + h, 10, x + w / 2, y + h, 220);
-  gl.addColorStop(0, 'rgba(245,154,58,0.35)'); gl.addColorStop(1, 'rgba(245,154,58,0)');
-  ctx.fillStyle = gl; ctx.beginPath(); ctx.ellipse(x + w / 2, y + h + 30, 220, 60, 0, 0, Math.PI * 2); ctx.fill();
-}
-function drawKnife(x, y, s, angle, trail) {
-  ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.scale(s, s);
-  if (trail) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(-70, 10); ctx.quadraticCurveTo(-40, 22, -14, 6); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-70, -6); ctx.quadraticCurveTo(-40, 4, -14, -4); ctx.stroke();
-  }
-  const bg = grad(-30, 0, 30, 0, [[0, '#d9d9d9'], [0.5, '#ffffff'], [1, '#a8a8a8']]);
-  ctx.fillStyle = bg;
-  ctx.beginPath(); ctx.moveTo(-34, -5); ctx.lineTo(14, -7); ctx.lineTo(34, 0); ctx.lineTo(14, 7); ctx.lineTo(-34, 5); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#5a3410'; rr(-52, -6, 20, 12, 4, '#5a3410');
-  ctx.fillStyle = '#c9a86a'; circle(-38, 0, 2.5, '#c9a86a');
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(-28, -3); ctx.lineTo(10, -4); ctx.stroke();
-  ctx.restore();
-}
-function drawPumpkin(x, y, s, t) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  const pg = ctx.createRadialGradient(-6, -8, 4, 0, 0, 26);
-  pg.addColorStop(0, '#f59a3a'); pg.addColorStop(1, '#c95a1a');
-  ctx.fillStyle = pg;
-  ctx.beginPath(); ctx.ellipse(0, 0, 24, 20, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(140,60,10,0.7)'; ctx.lineWidth = 2;
-  for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.ellipse(i * 8, 0, 6, 19, 0, 0, Math.PI); ctx.stroke(); }
-  ctx.fillStyle = '#5a7a2a'; ctx.fillRect(-3, -24, 6, 8);
-  ctx.strokeStyle = '#5a7a2a'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(0, -22); ctx.quadraticCurveTo(12, -30, 18, -24); ctx.stroke();
-  ctx.restore();
-}
-function drawLantern(x, y, s, t) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  ctx.strokeStyle = '#3a2410'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(0, -14); ctx.stroke();
-  ctx.fillStyle = 'rgba(255,215,106,0.30)'; ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#2a1a08'; rr(-9, -14, 18, 28, 4, '#2a1a08');
-  const fl = 0.85 + Math.sin(t * 7 + x) * 0.15;
-  ctx.fillStyle = 'rgba(255,215,106,' + fl.toFixed(2) + ')'; rr(-6, -10, 12, 20, 3, 'rgba(255,215,106,' + fl.toFixed(2) + ')');
-  ctx.fillStyle = '#2a1a08'; ctx.fillRect(-10, -16, 20, 4); ctx.fillRect(-10, 12, 20, 4);
-  ctx.restore();
-}
-function drawHayBale(x, y, s) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  ctx.fillStyle = '#d9b84a'; rr(-24, -14, 48, 28, 6, '#d9b84a');
-  ctx.fillStyle = '#c9a83a'; rr(-20, -10, 40, 20, 4, '#c9a83a');
-  ctx.strokeStyle = '#8a6a1a'; ctx.lineWidth = 2;
-  for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(-22 + i * 11, -12); ctx.lineTo(-18 + i * 11, 12); ctx.stroke(); }
-  ctx.restore();
-}
-function drawBarrel(x, y, s) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  const bg = grad(-16, 0, 16, 0, [[0, '#6b4218'], [0.5, '#a8763e'], [1, '#5d3410']]);
-  ctx.fillStyle = bg;
-  ctx.beginPath(); ctx.moveTo(-14, -22); ctx.quadraticCurveTo(-20, 0, -14, 22); ctx.lineTo(14, 22); ctx.quadraticCurveTo(20, 0, 14, -22); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#3a2410'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(-17, -12); ctx.lineTo(17, -12); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-18, 12); ctx.lineTo(18, 12); ctx.stroke();
-  ctx.restore();
-}
-function drawCrate(x, y, s) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  ctx.fillStyle = '#a8763e'; ctx.fillRect(-18, -16, 36, 32);
-  ctx.strokeStyle = '#5d3410'; ctx.lineWidth = 3; ctx.strokeRect(-18, -16, 36, 32);
-  ctx.beginPath(); ctx.moveTo(-18, -16); ctx.lineTo(18, 16); ctx.moveTo(18, -16); ctx.lineTo(-18, 16); ctx.stroke();
-  ctx.restore();
-}
-function drawSack(x, y, s, tint) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  ctx.fillStyle = tint || '#c9b08a';
-  ctx.beginPath(); ctx.moveTo(-18, 16); ctx.quadraticCurveTo(-22, -8, -10, -18); ctx.lineTo(8, -20); ctx.quadraticCurveTo(20, -10, 18, 16); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-10, -18); ctx.lineTo(8, -20); ctx.stroke();
-  ctx.fillStyle = 'rgba(120,90,40,0.5)';
-  for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(-10 + i * 7, 4, 2, 0, Math.PI * 2); ctx.fill(); }
-  ctx.restore();
-}
-function drawShelf(x, y, w, t) {
-  ctx.fillStyle = '#5d3410'; ctx.fillRect(x, y, w, 8);
-  ctx.fillStyle = '#7a4a1e'; ctx.fillRect(x, y, w, 3);
-  const rnd = mulberry32(77 + Math.round(x));
-  for (let i = 0; i < 5; i++) {
-    const jx = x + 10 + i * (w - 20) / 4, jw = 20 + rnd() * 10, jh = 26 + rnd() * 14;
-    const cols = ['#c95a3a', '#e8b83a', '#7a9a3a', '#b678e8', '#e8913a'];
-    ctx.fillStyle = cols[i % cols.length];
-    rr(jx, y - jh, jw, jh, 4, cols[i % cols.length]);
-    ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(jx + 3, y - jh + 4, 4, jh - 8);
-    ctx.fillStyle = '#3a2410'; ctx.fillRect(jx + jw / 2 - 5, y - jh - 4, 10, 5);
-  }
-  /* a pie on the shelf */
-  ctx.fillStyle = '#d9a05a'; ctx.beginPath(); ctx.ellipse(x + w - 34, y - 8, 18, 7, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#8a4a1e'; ctx.beginPath(); ctx.ellipse(x + w - 34, y - 12, 14, 5, 0, 0, Math.PI * 2); ctx.fill();
-}
-function drawPlanks(x, y, w, h, base, dark) {
-  ctx.fillStyle = base; ctx.fillRect(x, y, w, h);
-  for (let py = y; py < y + h; py += 34) {
-    ctx.fillStyle = 'rgba(0,0,0,0.14)'; ctx.fillRect(x, py, w, 3);
-    ctx.fillStyle = 'rgba(255,220,160,0.10)'; ctx.fillRect(x, py + 3, w, 2);
-    ctx.fillStyle = dark;
-    for (let k = 0; k < 4; k++) {
-      const kx = x + ((py * 7 + k * 311) % w);
-      ctx.beginPath(); ctx.arc(kx, py + 17, 2, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-}
-function drawFloor(x, y, w, h, t) {
-  const g = grad(x, y, x, y + h, [[0, '#8a5a26'], [1, '#5d3a14']]);
-  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
-  for (let i = 0; i < 9; i++) {
-    const bx = x + i * (w / 9);
-    ctx.fillStyle = i % 2 ? 'rgba(0,0,0,0.12)' : 'rgba(255,220,160,0.08)';
-    ctx.fillRect(bx, y, 3, h);
-    ctx.fillStyle = 'rgba(0,0,0,0.10)';
-    ctx.fillRect(bx, y + 60 + (i % 3) * 40, w / 9, 2);
-  }
-}
-/* Slim top HUD bar used in play + barn shots. */
-function drawHUD(opts) {
-  rr(0, 0, W, 52, 0, 'rgba(24,12,4,0.92)');
-  ctx.fillStyle = '#f5c86e'; ctx.fillRect(0, 52, W, 3);
-  text('SCORE ' + opts.score, 18, 27, 22, '#ffe9b0');
-  text('CORN ' + opts.corn, 190, 27, 22, '#ffd76a');
-  text('COMBO x' + opts.combo, 330, 27, 20, '#ff9a5a');
-  text('LEG ' + opts.leg + '/7 ' + opts.legName, 470, 27, 20, '#ffe9b0');
-  /* hearts: 2 red, 1 dark */
-  for (let i = 0; i < 3; i++) {
-    const hx = 760 + i * 30;
-    ctx.fillStyle = i < opts.lives ? '#e83a3a' : '#4a2a2a';
-    ctx.beginPath();
-    ctx.moveTo(hx, 34); ctx.bezierCurveTo(hx - 10, 22, hx - 16, 30, hx, 40);
-    ctx.bezierCurveTo(hx + 16, 30, hx + 10, 22, hx, 34); ctx.fill();
-  }
-  /* HANK bar red, GOBBLE bar green */
-  text('HANK', 850, 20, 13, '#ff8a7a');
-  ctx.fillStyle = '#3a1a10'; ctx.fillRect(900, 12, 90, 12);
-  ctx.fillStyle = '#e83a3a'; ctx.fillRect(900, 12, 90 * opts.hank, 12);
-  text('GOBBLE', 850, 42, 13, '#9ae88a');
-  ctx.fillStyle = '#1a2a10'; ctx.fillRect(900, 34, 90, 12);
-  ctx.fillStyle = '#5ac94a'; ctx.fillRect(900, 34, 90 * opts.gobble, 12);
-  text('BURST x' + opts.burst, 1010, 27, 18, '#bfe0f5');
-  text('SOUND [M]', 1150, 27, 16, '#ffe9b0');
-}
-
-/* ---------- staged shots (deterministic, fixed seed) ---------- */
-/* SHOT 1 — THE GREAT GRAVY FLOOD, Leg 3 Pumpkin Patch Dash, deeper dusk, LOW rear camera.
-   Pinned: dusk-purple sky, pale moon top-right, lanterns on fence posts, horizontal fence
-   mid-frame, Gobble centre-bottom SMALLER gravy-sliding, Hank LEFT lunging with knife +
-   white streaks, Biscuit mid-right leaping, Waffles right of centre surfing a plank,
-   chickens at the edges, pumpkins rolling, corn + feathers drifting. */
-function shotPlay(t) {
-  const rnd = mulberry32(31);
-  /* dusk sky */
-  ctx.fillStyle = grad(0, 0, 0, 300, [[0, '#2a1b4d'], [0.55, '#7a3b5e'], [1, '#e8913a']]);
-  ctx.fillRect(0, 0, W, 300);
-  /* stars + pale moon top-right */
-  ctx.fillStyle = '#fff';
-  for (let i = 0; i < 40; i++) { const sx = rnd() * W, sy = rnd() * 150; ctx.globalAlpha = 0.4 + rnd() * 0.6; ctx.fillRect(sx, sy, 2, 2); }
-  ctx.globalAlpha = 1;
-  circle(1090, 70, 34, '#f5ead0');
-  circle(1078, 62, 8, '#e8d5b0'); circle(1102, 82, 6, '#e8d5b0');
-  ctx.fillStyle = 'rgba(245,234,208,0.25)'; ctx.beginPath(); ctx.arc(1090, 70, 48, 0, Math.PI * 2); ctx.fill();
-  /* far hills + fence line mid-frame */
-  ctx.fillStyle = '#3a2440'; ctx.beginPath(); ctx.moveTo(0, 300); ctx.quadraticCurveTo(320, 240, 640, 292); ctx.quadraticCurveTo(960, 330, 1280, 268); ctx.lineTo(1280, 330); ctx.lineTo(0, 330); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#4a2f1d'; ctx.fillRect(0, 322, W, 10);
-  for (let px = 40; px < W; px += 120) {
-    ctx.fillStyle = '#5d3a1a'; ctx.fillRect(px, 296, 12, 48);
-    ctx.fillStyle = '#7a4a22'; ctx.fillRect(px - 2, 292, 16, 6);
-    if (px % 240 === 40) drawLantern(px + 6, 282, 0.9, t);
-  }
-  /* dark wet ground */
-  ctx.fillStyle = grad(0, 332, 0, H, [[0, '#4a2f1d'], [0.5, '#33200f'], [1, '#1c0e04']]);
-  ctx.fillRect(0, 332, W, H - 332);
-  /* gravy wave crest sweeping the middle + sheen puddles */
-  const wg = grad(0, 380, 0, 470, [[0, 'rgba(160,90,30,0.95)'], [1, 'rgba(120,60,20,0.85)']]);
-  ctx.fillStyle = wg;
-  ctx.beginPath(); ctx.moveTo(0, 430);
-  for (let gx = 0; gx <= W; gx += 64) ctx.quadraticCurveTo(gx + 32, 396 + Math.sin(gx * 0.01 + t) * 10, gx + 64, 428);
-  ctx.lineTo(W, 486); ctx.lineTo(0, 486); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = 'rgba(255,220,160,0.35)';
-  ctx.beginPath(); ctx.ellipse(640, 452, 320, 12, 0, 0, Math.PI * 2); ctx.fill();
-  for (let i = 0; i < 5; i++) {
-    ctx.fillStyle = 'rgba(190,120,50,0.8)';
-    ctx.beginPath(); ctx.ellipse(180 + i * 220, 560 + (i % 2) * 60, 90, 14, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,220,160,0.3)';
-    ctx.beginPath(); ctx.ellipse(180 + i * 220, 556 + (i % 2) * 60, 70, 7, 0, 0, Math.PI * 2); ctx.fill();
-  }
-  /* slide lines + gravy spray around Gobble */
-  ctx.strokeStyle = 'rgba(255,230,180,0.6)'; ctx.lineWidth = 3;
-  for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(560 + i * 8, 620); ctx.lineTo(500 + i * 10, 664); ctx.stroke(); }
-  ctx.fillStyle = 'rgba(190,120,50,0.9)';
-  for (let i = 0; i < 8; i++) { const sx = 560 + rnd() * 180, sy = 600 + rnd() * 40; ctx.beginPath(); ctx.ellipse(sx, sy, 5, 3, 0, 0, Math.PI * 2); ctx.fill(); }
-  /* pumpkins rolling on the ground */
-  drawPumpkin(200, 628, 1.0, t); drawPumpkin(1060, 648, 1.15, t); drawPumpkin(420, 668, 0.8, t);
-  ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(150, 640); ctx.lineTo(120, 640); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(1010, 660); ctx.lineTo(980, 660); ctx.stroke();
-  /* corn kernels + feathers drifting */
-  ctx.fillStyle = '#ffd76a';
-  for (let i = 0; i < 14; i++) { const kx = (i * 97 + t * 12) % W, ky = 360 + (i * 53) % 260; ctx.beginPath(); ctx.ellipse(kx, ky, 4, 6, 0.4, 0, Math.PI * 2); ctx.fill(); }
-  ctx.fillStyle = 'rgba(245,234,208,0.9)';
-  for (let i = 0; i < 8; i++) { const fx = (i * 173 + t * 20) % W, fy = 380 + (i * 71) % 220; ctx.beginPath(); ctx.ellipse(fx, fy, 6, 3, 0.7, 0, Math.PI * 2); ctx.fill(); }
-  /* Hank LEFT, lunging, knife mid-flight with white motion streaks */
-  drawFarmer(258, 470, 1.05, t, false);
-  drawKnife(430, 396, 1.1, -0.5 + Math.sin(t * 4) * 0.08, true);
-  /* Biscuit mid-right LEAPING */
-  drawDog(952, 470, 1.0, t, false);
-  /* Waffles right of centre surfing a plank */
-  drawDuck(768, 540, 1.0, t);
-  /* chickens scattering at the edges */
-  drawChicken(118, 566, 0.9, t, false, '#f5ead0');
-  drawChicken(1176, 566, 0.9, t, true, '#c9a86a');
-  drawChicken(60, 620, 0.75, t + 2, false, '#e8d5b0');
-  /* Gobble centre-bottom, SMALLER, mid gravy-slide, wings tucked, legs mid-stride */
-  drawTurkey(640, 566, 0.95, t, false);
-  /* labels on solid dark bars, clear of every figure */
-  pill('DECOY', 78, 96, 18, '#ffe9b0');
-  pill('HANK: CLOSE!', 1170, 96, 18, '#ff9a8a');
-  pill('THE GREAT GRAVY FLOOD', 640, 252, 26, '#ffe9b0');
-  pill('GRAVY SLIDE!', 640, 458, 20, '#ffd76a');
-  /* HUD: SCORE 2660, CORN 642, COMBO x2, LEG 3/7, hearts 2 red 1 dark, HANK/GOBBLE bars, BURST x2, SOUND [M] */
-  drawHUD({ score: 2660, corn: 642, combo: 2, leg: 3, legName: 'Pumpkin Patch Dash', lives: 2, hank: 0.72, gobble: 0.8, burst: 2 });
-}
-/* SHOT 2 — title screen, FLAT golden cornfield (no perspective road).
-   Pinned: golden-yellow sky, pale sun top-centre, two small barns on a green hill line,
-   black-triangle birds, flat cornfield of vertical green rows with yellow dots filling the
-   lower frame; big title banner; SEVEN FENCES panel bottom-left; SAVE SLOTS + CONTROLS
-   bottom-right; Gobble centre with two chickens, Biscuit below, Marge + Hank below centre,
-   small pink pig at right; PRESS ENTER TO RUN bottom-centre. */
-function shotTitle(t) {
-  const rnd = mulberry32(22);
-  ctx.fillStyle = grad(0, 0, 0, 220, [[0, '#ffe9a8'], [0.6, '#ffd76a'], [1, '#f5b545']]);
-  ctx.fillRect(0, 0, W, 220);
-  /* pale sun top-centre, below the title banner so it stays visible */
-  circle(640, 150, 30, '#fff3c9');
-  ctx.fillStyle = 'rgba(255,243,201,0.4)'; ctx.beginPath(); ctx.arc(640, 150, 44, 0, Math.PI * 2); ctx.fill();
-  /* black-triangle birds, below the banner */
-  ctx.fillStyle = '#1c1006';
-  for (let i = 0; i < 7; i++) {
-    const bx = 180 + i * 140 + (i % 3) * 20, by = 128 + (i % 4) * 16;
-    poly([[bx - 12, by], [bx, by - 8], [bx + 12, by]], '#1c1006');
-  }
-  /* green hill line + two small barns */
-  ctx.fillStyle = '#5a8a3a'; ctx.fillRect(0, 196, W, 34);
-  ctx.fillStyle = '#4a7a2e'; ctx.beginPath(); ctx.ellipse(640, 230, 700, 26, 0, 0, Math.PI); ctx.fill();
-  /* red-brown barn left */
-  ctx.fillStyle = '#8a3a22'; ctx.fillRect(150, 150, 90, 52);
-  poly([[140, 152], [195, 118], [250, 152]], '#6b2a18');
-  ctx.fillStyle = '#f5ead0'; ctx.fillRect(186, 172, 18, 30);
-  /* beige barn right */
-  ctx.fillStyle = '#d9c49a'; ctx.fillRect(1050, 156, 80, 46);
-  poly([[1042, 158], [1090, 126], [1138, 158]], '#8a6a3a');
-  ctx.fillStyle = '#5d3410'; ctx.fillRect(1080, 174, 16, 28);
-  /* flat cornfield: vertical green rows with yellow corn dots, whole lower frame */
-  ctx.fillStyle = '#3a6a22'; ctx.fillRect(0, 230, W, H - 230);
-  for (let rx = 10; rx < W; rx += 34) {
-    ctx.fillStyle = rx % 68 ? '#4a7a2e' : '#2a5a1a';
-    ctx.fillRect(rx, 230, 16, H - 230);
-    ctx.fillStyle = '#5a9a3a';
-    for (let ry = 250; ry < H; ry += 46) {
-      ctx.beginPath(); ctx.ellipse(rx + 8, ry, 4, 12, 0.2, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-  ctx.fillStyle = '#ffd76a';
-  for (let i = 0; i < 60; i++) { const cx = rnd() * W, cy = 250 + rnd() * 440; circle(cx, cy, 3.5, '#ffd76a'); }
-  /* big title banner top-centre on a solid dark bar */
-  rr(240, 18, 800, 96, 12, 'rgba(20,10,4,0.88)');
-  ctx.strokeStyle = 'rgba(245,200,110,0.9)'; ctx.lineWidth = 2; ctx.strokeRect(242, 20, 796, 92);
-  text('GOBBLE INTO THE GOLDEN HOUR', 640, 52, 34, '#ffe9b0', 'center');
-  text("A Turkey's Seven-Fence 3D Escape From the Thanksgiving Table", 640, 90, 17, '#ffd76a', 'center');
-  /* centre: Gobble on the middle strip with two chickens */
-  drawTurkey(640, 330, 1.0, t, false);
-  drawChicken(540, 330, 0.8, t, false, '#f5ead0');
-  drawChicken(740, 330, 0.8, t + 1, true, '#c9a86a');
-  /* Biscuit below him, Marge + Hank below centre, small pink pig at right */
-  drawDog(640, 420, 0.9, t, false);
-  drawMarge(520, 470, 0.85, t);
-  drawFarmer(770, 470, 0.9, t, true);
-  drawPig(1090, 440, 0.7, t);
-  /* bottom-left dark panel SEVEN FENCES */
-  rr(20, 470, 320, 196, 10, 'rgba(20,10,4,0.88)');
-  ctx.strokeStyle = 'rgba(245,200,110,0.8)'; ctx.lineWidth = 2; ctx.strokeRect(22, 472, 316, 192);
-  text('SEVEN FENCES', 180, 494, 20, '#ffe9b0', 'center');
-  const legNames = ['1. Barnyard Breakout', '2. Cornfield Maze', '3. Pumpkin Patch Dash', '4. The Old Barn', '5. Orchard Sprint', '6. Creek Crossing', '7. Golden Gate'];
-  for (let i = 0; i < 7; i++) text(legNames[i], 36, 522 + i * 20, 16, '#f5d9a0');
-  pill('Not today, Hank!', 180, 686, 15, '#ffe9b0');
-  /* bottom-right panels SAVE SLOTS + CONTROLS */
-  rr(940, 470, 320, 92, 10, 'rgba(20,10,4,0.88)');
-  ctx.strokeStyle = 'rgba(245,200,110,0.8)'; ctx.lineWidth = 2; ctx.strokeRect(942, 472, 316, 88);
-  text('SAVE SLOTS', 1100, 490, 18, '#ffe9b0', 'center');
-  text('Slot 1 — empty', 1100, 516, 13, '#f5d9a0', 'center');
-  text('Slot 2 — empty', 1100, 534, 13, '#f5d9a0', 'center');
-  text('Slot 3 — empty', 1100, 552, 13, '#f5d9a0', 'center');
-  rr(940, 574, 320, 92, 10, 'rgba(20,10,4,0.88)');
-  ctx.strokeRect(942, 576, 316, 88);
-  text('CONTROLS', 1100, 596, 18, '#ffe9b0', 'center');
-  text('Arrows / WASD run & jump', 1100, 622, 14, '#f5d9a0', 'center');
-  text('Space gobble · Shift feather burst', 1100, 644, 14, '#f5d9a0', 'center');
-  /* PRESS ENTER TO RUN bottom-centre */
-  pill('PRESS ENTER TO RUN', 640, 690, 18, '#ffe9b0');
-}
-
-/* SHOT 3 — THE OLD BARN, Leg 4, CROWDED kitchen in 3/4 perspective.
-   R9 FIX: Gobble BIG, centre of the table, with a CLEAR RADIUS — no text, bubble,
-   knife or motion trail inside his box + margin. Every label is measured with
-   ctx.measureText and checked against every character box before it is drawn.
-   "The oven's hot!" far LEFT above Marge; "COME BACK!" far RIGHT above Hank under
-   the window; "HONK! THE BARN!" fully inside the frame, bottom-right floor;
-   knives fly through clear air ABOVE the table; Gus's bale clear of the oven door. */
-function shotBarn(t) {
-  labelBoxes.length = 0; charBoxes.length = 0;
-  /* slim HUD strip (score/corn left, hearts/burst right, centre kept clear for the banner) */
-  rr(0, 0, W, 52, 0, 'rgba(24,12,4,0.92)');
-  ctx.fillStyle = '#f5c86e'; ctx.fillRect(0, 52, W, 3);
-  text('SCORE 1840', 18, 27, 20, '#ffe9b0');
-  text('CORN 388', 170, 27, 20, '#ffd76a');
-  for (let i = 0; i < 3; i++) {
-    const hx = 1060 + i * 30;
-    ctx.fillStyle = i < 3 ? '#e83a3a' : '#4a2a2a';
-    ctx.beginPath(); ctx.moveTo(hx, 34); ctx.bezierCurveTo(hx - 10, 22, hx - 16, 30, hx, 40); ctx.bezierCurveTo(hx + 16, 30, hx + 10, 22, hx, 34); ctx.fill();
-  }
-  text('BURST x2', 1150, 27, 16, '#bfe0f5');
-  /* wall: warm wood planks, full band */
-  drawPlanks(0, 52, W, 378, '#7a4a22', '#3a2410');
-  /* window top-right with sunset + light shaft */
-  const wx = 980, wy = 40, ww = 250, wh = 180;
-  ctx.fillStyle = '#3a2410'; ctx.fillRect(wx - 8, wy - 8, ww + 16, wh + 16);
-  const sg = grad(wx, wy, wx, wy + wh, [[0, '#ffd76a'], [0.6, '#f59a3a'], [1, '#c95a2a']]);
-  ctx.fillStyle = sg; ctx.fillRect(wx, wy, ww, wh);
-  circle(wx + 150, wy + 60, 26, '#fff3c9');
-  ctx.fillStyle = '#7a4a22';
-  ctx.beginPath(); ctx.moveTo(wx, wy + wh); ctx.quadraticCurveTo(wx + 80, wy + wh - 50, wx + 160, wy + wh); ctx.lineTo(wx + ww, wy + wh); ctx.lineTo(wx + ww, wy + wh - 30); ctx.quadraticCurveTo(wx + 120, wy + wh - 70, wx, wy + wh - 30); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#3a2410';
-  ctx.fillRect(wx + ww / 2 - 5, wy, 10, wh); ctx.fillRect(wx, wy + wh / 2 - 5, ww, 10);
-  ctx.fillStyle = '#5d3410'; ctx.fillRect(wx - 14, wy + wh, ww + 28, 12);
-  /* sunset light shaft across the floor */
-  ctx.fillStyle = 'rgba(255,200,110,0.13)';
-  ctx.beginPath(); ctx.moveTo(wx + 20, wy + wh); ctx.lineTo(wx + ww - 20, wy + wh); ctx.lineTo(980, 720); ctx.lineTo(700, 720); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = 'rgba(255,220,160,0.5)';
-  for (let i = 0; i < 12; i++) { const mx = 860 + (i * 37) % 260, my = 300 + (i * 53) % 380; circle(mx, my, 1.8, 'rgba(255,220,160,0.6)'); }
-  /* shelves with jars, pies and preserves (below the FEED-TIME RUSH pill) */
-  drawShelf(380, 130, 520, t);
-  drawShelf(380, 200, 520, t);
-  /* hanging pitchfork, coiled rope, dried herbs, two glowing lanterns */
-  ctx.strokeStyle = '#c9c9c9'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(945, 100); ctx.lineTo(945, 190); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(930, 190); ctx.lineTo(960, 190); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(933, 190); ctx.lineTo(928, 168); ctx.moveTo(940, 190); ctx.lineTo(938, 166); ctx.moveTo(947, 190); ctx.lineTo(950, 168); ctx.moveTo(954, 190); ctx.lineTo(958, 170); ctx.stroke();
-  ctx.strokeStyle = '#c9a86a'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.arc(368, 336, 16, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(368, 336, 9, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = '#5a7a2a'; ctx.lineWidth = 3;
-  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(700 + i * 14, 224); ctx.lineTo(700 + i * 14, 262); ctx.stroke(); }
-  ctx.fillStyle = '#5a7a2a'; ctx.beginPath(); ctx.ellipse(707, 268, 16, 5, 0, 0, Math.PI * 2); ctx.fill();
-  drawLantern(400, 258, 0.9, t); drawLantern(880, 258, 0.9, t);
-  /* doorway far right with Henrietta waving a lantern */
-  ctx.fillStyle = '#1c0e04'; ctx.fillRect(1140, 290, 140, 280);
-  ctx.strokeStyle = '#5d3410'; ctx.lineWidth = 8; ctx.strokeRect(1140, 290, 140, 280);
-  drawHenrietta(1215, 430, 0.95, t);
-  /* the oven, alive, on the left */
-  drawOven(40, 180, 290, 290, t);
-  /* floor, lived-in */
-  drawFloor(0, 430, W, 290, t);
-  /* floor dressing: straw, kernels, feathers, skid marks, rolling pumpkin, feed trail */
-  ctx.strokeStyle = '#d9b84a'; ctx.lineWidth = 2;
-  for (let i = 0; i < 20; i++) {
-    const sx = (i * 67) % W, sy = 460 + (i * 37) % 230;
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 14, sy + 3); ctx.stroke();
-  }
-  ctx.fillStyle = '#ffd76a';
-  for (let i = 0; i < 24; i++) { const kx = (i * 113) % W, ky = 480 + (i * 61) % 210; ctx.beginPath(); ctx.ellipse(kx, ky, 3.5, 5, 0.4, 0, Math.PI * 2); ctx.fill(); }
-  ctx.fillStyle = 'rgba(245,234,208,0.85)';
-  for (let i = 0; i < 10; i++) { const fx = (i * 149) % W, fy = 500 + (i * 47) % 190; ctx.beginPath(); ctx.ellipse(fx, fy, 6, 3, 0.6, 0, Math.PI * 2); ctx.fill(); }
-  ctx.strokeStyle = 'rgba(40,20,5,0.5)'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(520, 690); ctx.quadraticCurveTo(600, 660, 700, 690); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(540, 700); ctx.quadraticCurveTo(620, 675, 710, 700); ctx.stroke();
-  drawPumpkin(600, 692, 0.9, t);
-  ctx.fillStyle = '#c9a86a';
-  for (let i = 0; i < 8; i++) { circle(940 + i * 8, 700 - i * 2, 3, '#c9a86a'); }
-  /* stacked feed sacks, barrels, crates, pumpkin pile, corn sacks, hay bales both sides */
-  drawSack(70, 500, 1.0); drawSack(105, 520, 0.9, '#b8a078');
-  drawSack(1000, 520, 1.0); drawSack(1040, 540, 0.9, '#b8a078'); drawSack(1020, 490, 0.85);
-  drawBarrel(52, 596, 1.0); drawBarrel(96, 606, 0.85);
-  drawCrate(1060, 600, 1.0); drawCrate(1104, 614, 0.8);
-  drawPumpkin(880, 622, 1.0, t); drawPumpkin(920, 640, 0.85, t); drawPumpkin(852, 646, 0.7, t);
-  drawSack(800, 646, 0.9, '#d9c49a'); drawSack(836, 656, 0.8);
-  drawHayBale(46, 662, 1.0); drawHayBale(1246, 640, 0.9);
-  /* the big table, centre-bottom, packed */
-  ctx.fillStyle = '#5d3410';
-  ctx.fillRect(400, 640, 18, 70); ctx.fillRect(880, 640, 18, 70);
-  const tg = grad(340, 470, 960, 650, [[0, '#a8763e'], [1, '#6b4218']]);
-  ctx.fillStyle = tg;
-  ctx.beginPath(); ctx.moveTo(380, 470); ctx.lineTo(920, 470); ctx.lineTo(960, 650); ctx.lineTo(340, 650); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(380, 470); ctx.lineTo(960, 650); ctx.moveTo(920, 470); ctx.lineTo(340, 650); ctx.stroke();
-  /* table items: pumpkin dish, corn platter, pie with steam, rolling pin mid-roll,
-     flour puffs, scattered kernels, tipped jug spilling, spoon mid-bounce */
-  ctx.fillStyle = '#d9d9d9'; ctx.beginPath(); ctx.ellipse(452, 512, 42, 12, 0, 0, Math.PI * 2); ctx.fill();
-  drawPumpkin(452, 500, 0.75, t);
-  ctx.fillStyle = '#d9d9d9'; ctx.beginPath(); ctx.ellipse(806, 512, 44, 12, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#ffd76a';
-  for (let i = 0; i < 8; i++) { circle(776 + i * 9, 506 + (i % 2) * 6, 4, '#ffd76a'); }
-  ctx.fillStyle = '#d9a05a'; ctx.beginPath(); ctx.ellipse(560, 496, 26, 9, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#8a4a1e'; ctx.beginPath(); ctx.ellipse(560, 490, 20, 6, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(556, 482); ctx.quadraticCurveTo(552, 466, 560, 452); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(566, 482); ctx.quadraticCurveTo(570, 468, 564, 454); ctx.stroke();
-  /* rolling pin mid-roll, clear right of Gobble's radius */
-  ctx.save(); ctx.translate(858, 566); ctx.rotate(0.3);
-  ctx.fillStyle = '#d9b08a'; rr(-26, -7, 52, 14, 7, '#d9b08a');
-  ctx.fillStyle = '#8a5a22'; circle(-30, 0, 5, '#8a5a22'); circle(30, 0, 5, '#8a5a22');
-  ctx.restore();
-  /* flour puffs + kernels on the table */
+/* ---- staged shots (fixed seed, deterministic, rendered from this same code) ---- */
+function stagedPlay(){
+  rng = mulberry32(3107);
+  // deeper dusk sky
+  ctx.fillStyle = grad(0, 0, W, 260, '#5a2a6a', '#e88a4f', true); ctx.fillRect(0, 0, W, 260);
+  ctx.fillStyle = grad(0, 260, W, 460, '#4a2a3a', '#2a1a24', true); ctx.fillRect(0, 260, W, 460);
+  drawMoon(1120, 90, 34);
+  // stars + birds
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.beginPath(); ctx.ellipse(486, 604, 14, 6, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(806, 622, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#ffd76a';
-  for (let i = 0; i < 10; i++) { circle(500 + i * 36, 560 + (i % 3) * 18, 3.5, '#ffd76a'); }
-  /* tipped jug spilling, spoon mid-bounce — both clear of Gobble's radius */
-  ctx.save(); ctx.translate(888, 540); ctx.rotate(1.2);
-  ctx.fillStyle = '#b8b8b8'; rr(-10, -16, 20, 32, 5, '#b8b8b8'); ctx.restore();
-  ctx.fillStyle = 'rgba(240,220,180,0.9)';
-  ctx.beginPath(); ctx.ellipse(900, 566, 16, 5, 0.3, 0, Math.PI * 2); ctx.fill();
-  ctx.save(); ctx.translate(420, 516); ctx.rotate(-0.6 + Math.sin(t * 5) * 0.1);
-  ctx.strokeStyle = '#c9c9c9'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 18); ctx.stroke();
-  ctx.fillStyle = '#b8b8b8'; ctx.beginPath(); ctx.ellipse(0, 22, 6, 8, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  /* pot bubbling over, Marge stirring it */
-  ctx.fillStyle = '#2a2a2a'; rr(306, 452, 74, 44, 8, '#2a2a2a');
-  ctx.fillStyle = '#c95a1a'; ctx.beginPath(); ctx.ellipse(343, 452, 34, 10, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f59a3a';
-  for (let i = 0; i < 5; i++) { circle(322 + i * 10, 446 - Math.sin(t * 8 + i) * 4, 5, '#f59a3a'); }
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2.5;
-  for (let i = 0; i < 2; i++) { ctx.beginPath(); ctx.moveTo(330 + i * 18, 436); ctx.quadraticCurveTo(326 + i * 18, 418, 334 + i * 18, 402); ctx.stroke(); }
-  /* ---- characters (register each box for the label check) ---- */
-  drawMarge(280, 470, 1.0, t); charBoxes.push({ x: 230, y: 400, w: 100, h: 170 });
-  drawGus(170, 580, 0.95, t); charBoxes.push({ x: 120, y: 500, w: 100, h: 120 });
-  drawPig(250, 640, 0.85, t); charBoxes.push({ x: 210, y: 610, w: 80, h: 60 });
-  drawPumpkin(306, 664, 0.8, t);
-  drawChicken(180, 620, 0.9, t, false, '#f5ead0'); charBoxes.push({ x: 150, y: 590, w: 60, h: 60 });
-  drawChicken(1180, 600, 0.9, t, true, '#c9a86a'); charBoxes.push({ x: 1150, y: 570, w: 60, h: 60 });
-  drawChicken(950, 380, 0.85, t + 1, false, '#e8d5b0'); charBoxes.push({ x: 920, y: 350, w: 60, h: 60 });
-  drawDaffodil(1020, 490, 0.9, t); charBoxes.push({ x: 1000, y: 470, w: 45, h: 40 });
-  drawDog(400, 425, 0.85, t, false); charBoxes.push({ x: 355, y: 395, w: 90, h: 70 });
-  drawFarmer(980, 500, 1.05, t, true); charBoxes.push({ x: 900, y: 380, w: 170, h: 180 });
-  drawHenrietta(1215, 430, 0.95, t); charBoxes.push({ x: 1185, y: 380, w: 60, h: 100 });
-  /* GOBBLE — BIG, centre of the table, the hero. Box + margin is the clear radius. */
-  drawTurkey(640, 530, 1.5, t, false);
-  charBoxes.push({ x: 532, y: 425, w: 222, h: 180 });
-  /* ---- knives: two mid-flight through CLEAR AIR above the table, one quivering in the wall ---- */
-  drawKnife(450, 210, 1.15, -0.45, true);
-  drawKnife(852, 188, 1.15, 0.55, true);
-  ctx.save(); ctx.translate(340, 250); ctx.rotate(1.35 + Math.sin(t * 30) * 0.02);
-  const kg = grad(-30, 0, 30, 0, [[0, '#d9d9d9'], [0.5, '#ffffff'], [1, '#a8a8a8']]);
-  ctx.fillStyle = kg;
-  ctx.beginPath(); ctx.moveTo(-30, -5); ctx.lineTo(12, -7); ctx.lineTo(30, 0); ctx.lineTo(12, 7); ctx.lineTo(-30, 5); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#5a3410'; rr(-48, -6, 20, 12, 4, '#5a3410');
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(318, 232); ctx.lineTo(306, 228); ctx.moveTo(318, 268); ctx.lineTo(306, 272); ctx.stroke();
-  /* ---- labels: measured, placed in verified-clear space, checked below ---- */
-  labelChecked('THE OLD BARN — LEG 4', 580, 26, 22, '#ffe9b0');
-  labelChecked('FEED-TIME RUSH', 640, 62, 17, '#ffd76a');
-  labelChecked('OVEN: HOT', 150, 220, 16, '#ff9a5a');
-  labelChecked("The oven's hot!", 140, 110, 16, '#ffe9b0');
-  labelChecked('COME BACK!', 1120, 252, 17, '#ff9a8a');
-  labelChecked('HONK! THE BARN!', 1100, 668, 17, '#ffe9b0');
-  /* verify: zero label/character overlaps, every label inside the frame */
-  let overlaps = 0;
-  for (const lb of labelBoxes) {
-    if (lb.x < 0 || lb.y < 0 || lb.x + lb.w > W || lb.y + lb.h > H) overlaps++;
-    for (const cb of charBoxes) if (boxHit(lb, cb)) overlaps++;
-  }
-  window.GOBBLE_LABEL_OVERLAPS = overlaps;
+  for (let i = 0; i < 40; i++){ ctx.beginPath(); ctx.arc(R(20, 1200), R(10, 180), 1.6, 0, Math.PI * 2); ctx.fill(); }
+  ctx.strokeStyle = '#1a0f08'; ctx.lineWidth = 2;
+  for (let i = 0; i < 5; i++){ const bx = 120 + i * 90, by = 60 + (i % 3) * 26; ctx.beginPath(); ctx.moveTo(bx - 10, by); ctx.quadraticCurveTo(bx, by - 8, bx + 10, by); ctx.stroke(); }
+  // fence line mid-frame with glowing lanterns
+  drawFence(0, 330, W, 46, 14);
+  drawLantern(180, 268, 1.1, true); drawLantern(640, 268, 1.1, true); drawLantern(1080, 268, 1.1, true);
+  // gravy wave crest sweeping the middle
+  const wg = ctx.createLinearGradient(0, 340, 0, 470); wg.addColorStop(0, '#8a4a2a'); wg.addColorStop(0.5, '#a85a2e'); wg.addColorStop(1, '#6a3418');
+  ctx.fillStyle = wg; ctx.beginPath(); ctx.moveTo(0, 360);
+  for (let x = 0; x <= W; x += 40) ctx.lineTo(x, 352 + Math.sin(x / 90) * 14);
+  ctx.lineTo(W, 470); ctx.lineTo(0, 470); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(255,220,160,0.35)';
+  for (let x = 0; x < W; x += 90) ctx.fillRect(x + 20, 380 + Math.sin(x / 60) * 8, 46, 4);
+  // wet ground with slide lines
+  ctx.fillStyle = '#3a2430'; ctx.fillRect(0, 470, W, 250);
+  ctx.strokeStyle = 'rgba(255,220,160,0.25)'; ctx.lineWidth = 2;
+  for (let i = 0; i < 8; i++){ const sy = 500 + i * 26; ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy + 12); ctx.stroke(); }
+  // pumpkins rolling, corn kernels + feathers drifting
+  drawPumpkin(120, 620, 1.2, 0.3); drawPumpkin(980, 660, 1.4, -0.2); drawPumpkin(1150, 600, 0.9, 0.5);
+  drawPumpkin(60, 500, 0.8, 0.1); drawPumpkin(700, 690, 1.0, 0.2);
+  for (let i = 0; i < 14; i++) drawCorn(R(60, 1220), R(380, 680), R(0.7, 1.1));
+  for (let i = 0; i < 10; i++) feather(R(80, 1200), R(360, 640), R(4, 8), R(-1, 1));
+  // Hank at LEFT lunging with knife mid-flight + white motion streaks
+  drawHank(190, 470, 1.25, { lunge: true });
+  knife(300, 430, -0.5, 1.3); motionLines(220, 420, 3, 60, 'rgba(255,255,255,0.85)');
+  // Biscuit LEAPS mid-right, ears flying
+  drawDog(1010, 480, 1.15);
+  // Waffles surfs a plank right of centre
+  ctx.fillStyle = '#a8763a'; ctx.save(); ctx.translate(820, 600); ctx.rotate(-0.12); rr(-46, -6, 92, 12, 6); ctx.fill(); ctx.restore();
+  drawDuck(820, 572, 1.1);
+  // chickens scatter at the edges
+  drawChicken(90, 560, 1.0, '#f7f0e0', true); drawChicken(1210, 520, 0.9, '#d9c898', true); drawChicken(430, 660, 0.9, '#fff', true);
+  // Gobble centre-bottom mid gravy-slide, wings tucked, legs mid-stride, dust + gravy spray
+  ctx.fillStyle = 'rgba(168,90,46,0.55)'; ctx.beginPath(); ctx.ellipse(640, 640, 130, 16, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,220,160,0.4)'; ctx.beginPath(); ctx.ellipse(640, 636, 110, 8, 0, 0, Math.PI * 2); ctx.fill();
+  drawTurkey(640, 580, 1.5, { run: 0.7 });
+  for (let i = 0; i < 8; i++){ ctx.fillStyle = 'rgba(220,180,140,0.7)'; ctx.beginPath(); ctx.arc(560 + i * 8 - 30, 640 - (i % 3) * 8, 4, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = 'rgba(168,90,46,0.8)';
+  for (let i = 0; i < 6; i++){ ctx.beginPath(); ctx.arc(540 + i * 14, 622 + (i % 2) * 10, 5, 0, Math.PI * 2); ctx.fill(); }
+  // labels on solid dark bars
+  pill(24, 120, 'DECOY', 15, '#ffe9b0');
+  pill(1060, 120, 'HANK: CLOSE!', 15, '#ffe9b0');
+  bar(430, 300, 0, 'THE GREAT GRAVY FLOOD', 22, '#ffe9b0');
+  pill(560, 500, 'GRAVY SLIDE!', 16, '#ffd24a');
+  drawHUD({ score: 2660, corn: 642, leg: 3, lives: 2, combo: 2, hank: 0.55, gobble: 0.8, burst: 2 });
 }
-/* SHOT 4 — MARKET STALL, between legs.
-   Pinned: warm golden sky, sun top-right, white clouds, red-and-white striped awning
-   across the top, dark banner top-centre; ONE row of 8 upgrade cards; wide dark panel
-   PICK ONE REFIT CARD with 3 cards; bottom bar ROUTE left, CORN: 640 + SAVE [S] MAP [M]
-   right; Marge far left with "HONK! Knife!" pill; "Wing Boots first!" far right with a
-   small hen; Henrietta small at the far right edge. */
-function shotShop(t) {
-  const rnd = mulberry32(44);
-  /* warm golden sky + sun top-right + clouds */
-  ctx.fillStyle = grad(0, 0, 0, 180, [[0, '#ffe9a8'], [1, '#f5b545']]);
-  ctx.fillRect(0, 0, W, 180);
-  circle(1120, 60, 36, '#fff3c9');
-  ctx.fillStyle = 'rgba(255,243,201,0.4)'; ctx.beginPath(); ctx.arc(1120, 60, 54, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  for (let i = 0; i < 4; i++) {
-    const cx = 120 + i * 260, cy = 50 + (i % 2) * 30;
-    ctx.beginPath(); ctx.ellipse(cx, cy, 52, 16, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(cx + 30, cy + 8, 38, 12, 0, 0, Math.PI * 2); ctx.fill();
+function stagedTitle(){
+  rng = mulberry32(2707);
+  ctx.fillStyle = grad(0, 0, W, 300, '#ffe9a0', '#f7b733', true); ctx.fillRect(0, 0, W, 300);
+  // pale sun top-centre
+  const sg = ctx.createRadialGradient(640, 90, 10, 640, 90, 130); sg.addColorStop(0, 'rgba(255,250,220,0.95)'); sg.addColorStop(1, 'rgba(255,250,220,0)');
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(640, 90, 130, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff8d8'; ctx.beginPath(); ctx.arc(640, 90, 42, 0, Math.PI * 2); ctx.fill();
+  // birds
+  ctx.strokeStyle = '#1a0f08'; ctx.lineWidth = 2.5;
+  for (let i = 0; i < 6; i++){ const bx = 140 + i * 110, by = 50 + (i % 3) * 30; ctx.beginPath(); ctx.moveTo(bx - 11, by); ctx.quadraticCurveTo(bx, by - 9, bx + 11, by); ctx.stroke(); }
+  // green hill line + two small barns
+  ctx.fillStyle = grad(0, 250, W, 60, '#7ab83a', '#4a8a2a', true); ctx.fillRect(0, 250, W, 60);
+  ctx.fillStyle = '#a83a2a'; ctx.fillRect(180, 190, 90, 62); ctx.fillStyle = '#7a2418'; ctx.beginPath(); ctx.moveTo(170, 192); ctx.lineTo(225, 158); ctx.lineTo(280, 192); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f7f0e0'; ctx.fillRect(212, 214, 26, 38);
+  ctx.fillStyle = '#d9c898'; ctx.fillRect(980, 196, 80, 56); ctx.fillStyle = '#6a4a2a'; ctx.beginPath(); ctx.moveTo(972, 198); ctx.lineTo(1020, 168); ctx.lineTo(1068, 198); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#3a2a18'; ctx.fillRect(1008, 214, 24, 38);
+  // flat cornfield of vertical dark-green rows with yellow corn dots, whole lower frame
+  ctx.fillStyle = '#3a6a1e'; ctx.fillRect(0, 310, W, 410);
+  for (let x = 8; x < W; x += 26){
+    const g2 = ctx.createLinearGradient(x, 310, x, 720); g2.addColorStop(0, '#2a5a12'); g2.addColorStop(1, '#4a8a2a');
+    ctx.fillStyle = g2; ctx.fillRect(x, 310, 12, 410);
+    ctx.fillStyle = '#ffd24a';
+    for (let k = 0; k < 4; k++){ ctx.beginPath(); ctx.arc(x + 6, 340 + k * 95 + (x % 40), 3.5, 0, Math.PI * 2); ctx.fill(); }
   }
-  /* market wall + wooden counter behind the cards */
-  ctx.fillStyle = grad(0, 180, 0, 580, [[0, '#c98a4a'], [1, '#8a5a22']]);
-  ctx.fillRect(0, 180, W, 400);
-  drawPlanks(0, 180, W, 60, '#a8763e', '#5d3410');
-  /* bunting flags */
-  for (let i = 0; i < 16; i++) {
-    const fx = i * 82 + 10;
-    ctx.fillStyle = ['#c92a2a', '#ffd76a', '#5a9a3a', '#4a7ab8'][i % 4];
-    poly([[fx, 150], [fx + 34, 150], [fx + 17, 176]], ['#c92a2a', '#ffd76a', '#5a9a3a', '#4a7ab8'][i % 4]);
+  // title banner top-centre
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(190, 24, 900, 96, 10); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,220,150,0.6)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#ffe9b0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 40px system-ui, sans-serif'; ctx.fillText('GOBBLE INTO THE GOLDEN HOUR', 640, 60);
+  ctx.font = 'bold 17px system-ui, sans-serif'; ctx.fillStyle = '#ffd24a';
+  ctx.fillText("A Turkey's Seven-Fence 3D Escape From the Thanksgiving Table", 640, 96);
+  // centre: Gobble large on middle strip with two chickens, Biscuit below, Marge + Hank below centre, pig at right
+  drawTurkey(640, 420, 1.35, { run: 0.6 });
+  drawChicken(520, 430, 1.0, '#f7f0e0', true); drawChicken(760, 430, 1.0, '#d9c898', true);
+  drawDog(640, 520, 1.0);
+  drawMarge(430, 560, 0.95, true); drawHank(850, 540, 0.95, { lunge: true });
+  drawPig(1140, 440, 1.0, false);
+  // bottom-left SEVEN FENCES panel
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(24, 470, 300, 200, 10); ctx.fill();
+  ctx.fillStyle = '#ffe9b0'; ctx.textAlign = 'left'; ctx.font = 'bold 18px system-ui, sans-serif';
+  ctx.fillText('SEVEN FENCES', 42, 492);
+  ctx.font = '15px system-ui, sans-serif'; ctx.fillStyle = '#e8d8b0';
+  const legs = ['1. Barnyard Breakout', '2. Cornfield Maze', '3. Pumpkin Patch Dash', '4. The Old Barn', '5. Orchard Sprint', '6. Creek Crossing', '7. Golden Gate'];
+  legs.forEach((l, i) => ctx.fillText(l, 42, 518 + i * 20));
+  pill(42, 668, 'Not today, Hank!', 14, '#ffe9b0');
+  // bottom-right SAVE SLOTS + CONTROLS panels
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(960, 470, 296, 104, 10); ctx.fill();
+  ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 17px system-ui, sans-serif'; ctx.fillText('SAVE SLOTS', 978, 490);
+  ctx.font = '14px system-ui, sans-serif'; ctx.fillStyle = '#e8d8b0';
+  ctx.fillText('Slot 1 — empty', 978, 514); ctx.fillText('Slot 2 — empty', 978, 534); ctx.fillText('Slot 3 — empty', 978, 554);
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(960, 584, 296, 86, 10); ctx.fill();
+  ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 17px system-ui, sans-serif'; ctx.fillText('CONTROLS', 978, 604);
+  ctx.font = '14px system-ui, sans-serif'; ctx.fillStyle = '#e8d8b0';
+  ctx.fillText('Arrows / WASD run & jump', 978, 626); ctx.fillText('Space gobble, Shift feather burst', 978, 646);
+  ctx.fillStyle = '#ffe9b0'; ctx.textAlign = 'center'; ctx.font = 'bold 20px system-ui, sans-serif';
+  ctx.fillText('PRESS ENTER TO RUN', 640, 700);
+  ctx.textAlign = 'left';
+}
+function stagedBarn(){
+  rng = mulberry32(4107);
+  // barn kitchen in 3/4 perspective: warm plank walls, floor in perspective
+  ctx.fillStyle = grad(0, 0, W, 720, '#8a5a30', '#5a3418', true); ctx.fillRect(0, 0, W, 720);
+  ctx.strokeStyle = 'rgba(60,30,10,0.35)'; ctx.lineWidth = 2;
+  for (let y = 60; y < 480; y += 46){ ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  // floor boards, lived-in
+  ctx.fillStyle = grad(0, 480, W, 240, '#a8763a', '#7a5230', true); ctx.fillRect(0, 480, W, 240);
+  ctx.strokeStyle = 'rgba(60,30,10,0.28)'; ctx.lineWidth = 2;
+  for (let x = -40; x < W; x += 110){ ctx.beginPath(); ctx.moveTo(x, 480); ctx.lineTo(x + 40, 720); ctx.stroke(); }
+  for (let y = 540; y < 720; y += 55){ ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  // straw, kernels, feathers, skid marks on floor
+  ctx.strokeStyle = 'rgba(220,180,110,0.8)'; ctx.lineWidth = 2;
+  for (let i = 0; i < 40; i++){ const sx = R(40, 1240), sy = R(500, 700); ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + R(8, 20), sy + R(-3, 3)); ctx.stroke(); }
+  for (let i = 0; i < 20; i++) drawCorn(R(60, 1220), R(520, 700), 0.8);
+  for (let i = 0; i < 14; i++) feather(R(80, 1200), R(520, 690), 5, R(-1, 1));
+  ctx.strokeStyle = 'rgba(40,20,8,0.5)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(520, 700); ctx.quadraticCurveTo(600, 640, 700, 690); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(180, 690); ctx.quadraticCurveTo(280, 620, 380, 680); ctx.stroke();
+  // spilled feed trail across the floor
+  ctx.fillStyle = 'rgba(217,184,58,0.9)';
+  for (let i = 0; i < 16; i++){ ctx.beginPath(); ctx.arc(820 + i * 14, 640 + Math.sin(i) * 8, 3, 0, Math.PI * 2); ctx.fill(); }
+  drawPumpkin(1120, 660, 1.0, 0.4); drawPumpkin(240, 690, 0.8, 0.3);
+  // window top-right with sunset + light shaft
+  ctx.fillStyle = '#3a2410'; rr(1010, 80, 190, 150, 6); ctx.fill();
+  const sun = ctx.createLinearGradient(1010, 80, 1200, 230); sun.addColorStop(0, '#ffd24a'); sun.addColorStop(0.5, '#ff8a3a'); sun.addColorStop(1, '#c94a2e');
+  ctx.fillStyle = sun; ctx.fillRect(1020, 90, 170, 130);
+  ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.arc(1105, 150, 26, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#3a2410'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(1105, 90); ctx.lineTo(1105, 220); ctx.moveTo(1020, 155); ctx.lineTo(1190, 155); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,220,130,0.10)'; ctx.beginPath(); ctx.moveTo(1020, 230); ctx.lineTo(1200, 230); ctx.lineTo(1080, 480); ctx.lineTo(900, 480); ctx.closePath(); ctx.fill();
+  // dust motes in the shaft
+  ctx.fillStyle = 'rgba(255,240,200,0.8)';
+  for (let i = 0; i < 14; i++){ ctx.beginPath(); ctx.arc(R(920, 1160), R(240, 470), 1.8, 0, Math.PI * 2); ctx.fill(); }
+  // oven left with two glowing doors, flames, embers, heat shimmer
+  ctx.fillStyle = '#4a2a18'; rr(30, 180, 210, 300, 10); ctx.fill();
+  ctx.fillStyle = '#2a1608'; rr(40, 150, 190, 36, 6); ctx.fill();
+  for (let d = 0; d < 2; d++){
+    const dx = 52 + d * 92;
+    const og = ctx.createRadialGradient(dx + 38, 300, 6, dx + 38, 300, 70); og.addColorStop(0, '#fff0a0'); og.addColorStop(0.5, '#ff8a2a'); og.addColorStop(1, '#a83a08');
+    ctx.fillStyle = og; rr(dx, 220, 76, 130, 8); ctx.fill();
+    ctx.strokeStyle = '#1a0f08'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#ff5a2a';
+    ctx.beginPath(); ctx.moveTo(dx + 18, 340); ctx.quadraticCurveTo(dx + 30, 300, dx + 38, 320); ctx.quadraticCurveTo(dx + 48, 300, dx + 58, 340); ctx.closePath(); ctx.fill();
   }
-  /* red-and-white striped awning across the top */
-  for (let i = 0; i < 16; i++) {
-    ctx.fillStyle = i % 2 ? '#f5ead0' : '#c92a2a';
-    ctx.fillRect(i * 80, 52, 80, 78);
-    ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(i * 80, 52, 80, 6);
-  }
-  ctx.fillStyle = '#8a2a1a'; ctx.fillRect(0, 126, W, 8);
-  /* dark banner top-centre */
-  pill('MARKET STALL — BETWEEN LEGS', 640, 26, 22, '#ffe9b0');
-  /* ONE row of 8 upgrade cards */
-  for (let i = 0; i < 8; i++) {
-    const u = UPGRADES[i], cx = 20 + i * 153, cy = 170, cw = 145, ch = 210;
-    const owned = !!S.upgrades[i];
-    rr(cx, cy, cw, ch, 10, owned ? '#2a6a2a' : '#f5ead0');
-    ctx.strokeStyle = owned ? '#9ae88a' : '#8a5a22'; ctx.lineWidth = 3; ctx.strokeRect(cx + 2, cy + 2, cw - 4, ch - 4);
-    /* icon medallion (wide enough for the longest icon word) */
-    circle(cx + cw / 2, cy + 44, 28, owned ? '#1a4a1a' : '#e8d5b0');
-    ctx.strokeStyle = owned ? '#9ae88a' : '#8a5a22'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx + cw / 2, cy + 44, 28, 0, Math.PI * 2); ctx.stroke();
-    text(u.icon, cx + cw / 2, cy + 45, 11, owned ? '#c9f5b0' : '#5d3410', 'center');
-    text(u.name, cx + cw / 2, cy + 92, 16, owned ? '#e8ffd0' : '#3a2410', 'center');
-    /* one-line effect, wrapped */
-    const words = u.effect.split(' ');
-    let line = '', ly = cy + 118;
-    ctx.font = '13px Trebuchet MS, Verdana, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (const w of words) {
-      if (ctx.measureText(line + w).width > cw - 16 && line) { ctx.fillStyle = owned ? '#d9f5c0' : '#5d4a2a'; ctx.fillText(line.trim(), cx + cw / 2, ly); line = ''; ly += 16; }
-      line += w + ' ';
+  ctx.fillStyle = 'rgba(255,140,50,0.25)'; ctx.beginPath(); ctx.ellipse(135, 490, 150, 22, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ff8a2a';
+  for (let i = 0; i < 8; i++){ ctx.beginPath(); ctx.arc(R(50, 220), R(180, 260), 2.5, 0, Math.PI * 2); ctx.fill(); }
+  ctx.strokeStyle = 'rgba(255,200,120,0.4)'; ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i++){ ctx.beginPath(); ctx.moveTo(80 + i * 40, 210); ctx.quadraticCurveTo(90 + i * 40, 180, 80 + i * 40, 160); ctx.stroke(); }
+  pill(52, 360, 'OVEN: HOT', 14, '#ffe9b0');
+  // shelves with jars, pies, preserves on the wall
+  for (let sh = 0; sh < 2; sh++){
+    const sy = 130 + sh * 90;
+    ctx.fillStyle = '#6a4218'; ctx.fillRect(300, sy, 380, 10);
+    for (let j = 0; j < 6; j++){
+      const jx = 315 + j * 60;
+      ctx.fillStyle = ['#c96a2e', '#8a5aa8', '#4a8a3a', '#d9a83a', '#a83a2a', '#7ab8d9'][j];
+      rr(jx, sy - 34, 34, 34, 5); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(jx + 4, sy - 30, 8, 26);
+      ctx.fillStyle = '#3a2410'; ctx.fillRect(jx + 8, sy - 40, 18, 7);
     }
-    ctx.fillStyle = owned ? '#d9f5c0' : '#5d4a2a'; ctx.fillText(line.trim(), cx + cw / 2, ly);
-    if (owned) text('OWNED', cx + cw / 2, cy + 168, 16, '#c9f5b0', 'center');
-    else text(u.price + ' corn', cx + cw / 2, cy + 168, 16, '#8a5a1a', 'center');
-    text('[' + (i + 1) + ']', cx + cw / 2, cy + 192, 15, owned ? '#e8ffd0' : '#3a2410', 'center');
   }
-  /* wide dark panel PICK ONE REFIT CARD with three cards */
-  rr(140, 400, 1000, 160, 12, 'rgba(20,10,4,0.9)');
-  ctx.strokeStyle = 'rgba(245,200,110,0.9)'; ctx.lineWidth = 2; ctx.strokeRect(142, 402, 996, 156);
-  text('PICK ONE REFIT CARD', 640, 424, 18, '#ffe9b0', 'center');
-  for (let i = 0; i < 3; i++) {
-    const r = REFITS[i], cx = 170 + i * 325, cy = 440, cw = 290, ch = 104;
-    rr(cx, cy, cw, ch, 8, r.color);
-    ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; ctx.strokeRect(cx + 2, cy + 2, cw - 4, ch - 4);
-    text(r.rarity + '  ·  ' + r.name, cx + cw / 2, cy + 20, 17, '#1c1006', 'center');
-    text(r.set + ' — ' + r.effect, cx + cw / 2, cy + 48, 14, '#1c1006', 'center');
-    text('press ' + (i + 1), cx + cw / 2, cy + 78, 15, '#1c1006', 'center');
+  // hanging pitchfork, coiled rope, dried herbs, two lanterns
+  ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(720, 120); ctx.lineTo(720, 210); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(700, 210); ctx.lineTo(740, 210); ctx.stroke();
+  ctx.strokeStyle = '#c9a86a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(780, 170, 22, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(780, 170, 12, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#5a7a2a';
+  for (let i = 0; i < 3; i++){ ctx.beginPath(); ctx.ellipse(830 + i * 16, 180, 6, 16, 0.2, 0, Math.PI * 2); ctx.fill(); }
+  drawLantern(320, 100, 1.0, true); drawLantern(940, 100, 1.0, true);
+  // hay bales stacked BOTH sides, feed sacks, barrels, crates, pumpkin pile (Gus's bale clear of the oven door)
+  ctx.fillStyle = '#d9b83a'; rr(270, 400, 90, 56, 6); ctx.fill(); rr(280, 344, 80, 56, 6); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,90,20,0.7)'; ctx.lineWidth = 2;
+  ctx.strokeRect(270, 400, 90, 56); ctx.strokeRect(280, 344, 80, 56);
+  ctx.beginPath(); ctx.moveTo(280, 420); ctx.lineTo(350, 420); ctx.moveTo(280, 436); ctx.lineTo(350, 436); ctx.stroke();
+  ctx.fillStyle = '#d9b83a'; rr(1150, 400, 90, 56, 6); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(1160, 420); ctx.lineTo(1230, 420); ctx.moveTo(1160, 436); ctx.lineTo(1230, 436); ctx.stroke();
+  // third shelf row on the right wall, with jars and a pie
+  ctx.fillStyle = '#6a4218'; ctx.fillRect(880, 300, 120, 10);
+  for (let j = 0; j < 3; j++){
+    const jx = 890 + j * 38;
+    ctx.fillStyle = ['#c96a2e', '#8a5aa8', '#4a8a3a'][j]; rr(jx, 266, 28, 34, 5); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(jx + 3, 270, 6, 26);
   }
-  /* Marge far left with HONK! Knife! pill; Wing Boots first! far right with a small hen */
-  drawMarge(75, 485, 0.8, t);
-  pill('HONK! Knife!', 70, 398, 14, '#ff9a8a');
-  pill('Wing Boots first!', 1195, 400, 14, '#ffe9b0');
-  drawChicken(1210, 470, 0.55, t, true, '#f5ead0');
-  drawHenrietta(1238, 532, 0.55, t);
-  /* bottom bar: ROUTE left, CORN + SAVE pills right */
-  rr(0, 580, W, 60, 0, 'rgba(24,12,4,0.92)');
-  ctx.fillStyle = '#f5c86e'; ctx.fillRect(0, 580, W, 3);
-  text('ROUTE: 1 Barnyard > 2 Cornfield > 3 Pumpkin > 4 Barn > 5 Orchard > 6 Creek > 7 Golden Gate', 20, 612, 16, '#ffe9b0');
-  pill('CORN: 640', 1010, 612, 16, '#ffd76a');
-  pill('SAVE [S]  MAP [M]', 1170, 612, 16, '#ffe9b0');
+  ctx.fillStyle = '#c98a5a'; ctx.beginPath(); ctx.ellipse(960, 292, 22, 7, 0, 0, Math.PI * 2); ctx.fill();
+  // hanging pots and pans left of the window
+  ctx.strokeStyle = '#3a3a3a'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(880, 170, 16, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(920, 190, 12, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(880, 154); ctx.lineTo(880, 130); ctx.moveTo(920, 178); ctx.lineTo(920, 150); ctx.stroke();
+  ctx.fillStyle = '#c9a86a'; rr(1180, 470, 70, 60, 6); ctx.fill(); rr(1100, 500, 60, 50, 6); ctx.fill();
+  ctx.fillStyle = '#8a5a2a'; ctx.beginPath(); ctx.ellipse(1240, 300, 26, 34, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(1180, 320, 22, 30, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#a8763a'; ctx.fillRect(60, 500, 80, 60); ctx.fillRect(150, 520, 70, 50);
+  drawPumpkin(420, 660, 0.9, 0.2); drawPumpkin(470, 680, 0.7, 0.5); drawPumpkin(880, 670, 0.8, -0.3);
+  // big table centre-bottom, packed: pumpkin dish, corn platter, steaming pie, rolling pin mid-roll, tipped jug, spoon mid-bounce
+  ctx.fillStyle = grad(0, 470, W, 40, '#8a5a2a', '#6a4218', true); ctx.fillRect(330, 470, 620, 34);
+  ctx.fillStyle = '#5a3410'; ctx.fillRect(360, 504, 26, 150); ctx.fillRect(900, 504, 26, 150);
+  ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.ellipse(430, 478, 46, 10, 0, 0, Math.PI * 2); ctx.fill();
+  drawPumpkin(430, 466, 0.7, 0);
+  ctx.fillStyle = '#ffd24a'; for (let i = 0; i < 7; i++){ ctx.beginPath(); ctx.arc(520 + i * 12, 474, 4, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = '#c98a5a'; ctx.beginPath(); ctx.ellipse(760, 476, 40, 9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  for (let i = 0; i < 3; i++){ ctx.beginPath(); ctx.arc(752 + i * 8, 456 - i * 8, 5, 0, Math.PI * 2); ctx.fill(); }
+  ctx.save(); ctx.translate(850, 478); ctx.rotate(0.35); ctx.fillStyle = '#d9b380'; rr(-34, -5, 68, 10, 5); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.translate(560, 470); ctx.rotate(0.6); ctx.fillStyle = '#8a8a98'; rr(-10, -4, 20, 8, 3); ctx.fill(); ctx.restore();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  for (let i = 0; i < 4; i++){ ctx.beginPath(); ctx.arc(600 + i * 10, 462 - i * 4, 4, 0, Math.PI * 2); ctx.fill(); }
+  // figures, ALL mid-action. Gobble BIG centre of table with a CLEAR RADIUS.
+  drawMarge(300, 420, 1.05, true);
+  // steam billowing from Marge's pot
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  for (let i = 0; i < 5; i++){ ctx.beginPath(); ctx.arc(330 + i * 6 - 12, 360 - i * 14, 7, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = '#3a2a18'; ctx.beginPath(); ctx.ellipse(330, 400, 34, 16, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ff8a2a'; ctx.beginPath(); ctx.ellipse(330, 396, 28, 8, 0, 0, Math.PI * 2); ctx.fill();
+  drawHank(1020, 430, 1.15, { lunge: true });
+  drawDog(760, 430, 1.25);
+  drawChicken(360, 560, 0.95, '#f7f0e0', true); drawChicken(920, 580, 0.95, '#d9c898', true); drawChicken(180, 620, 0.9, '#fff', true);
+  // Daffodil peeking from behind a feed sack
+  drawDuck(1185, 545, 0.85);
+  // Percy tripping over a pumpkin
+  drawPig(1080, 600, 0.95, true);
+  // Gus hauling a hay bale on his shoulder, straining — bale clear of the oven door
+  ctx.save(); ctx.translate(250, 560); ctx.scale(1.2, 1.2);
+  ctx.fillStyle = '#d9b83a'; rr(-30, -96, 60, 34, 6); ctx.fill();
+  ctx.strokeStyle = '#8a5a2a'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-14, -62); ctx.lineTo(-14, -10); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(14, -62); ctx.lineTo(14, -10); ctx.stroke();
+  // torso: green work shirt + brown overalls, legs braced under the load
+  ctx.fillStyle = '#4a7a3a'; rr(-16, -62, 32, 40, 6); ctx.fill();
+  ctx.fillStyle = '#6a4a2a'; ctx.fillRect(-14, -30, 10, 30); ctx.fillRect(4, -30, 10, 30);
+  ctx.fillStyle = '#5a3410'; ctx.beginPath(); ctx.ellipse(-9, 2, 8, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(9, 2, 8, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#5a7a8a'; ctx.beginPath(); ctx.arc(0, -40, 12, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-4, -42, 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(-3, -42, 1.2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  // Henrietta waving a lit lantern from the doorway
+  drawChicken(1220, 330, 1.2, '#e8d8b0', true); drawLantern(1252, 296, 0.9, true);
+  // Gobble BIG, centre of the table, sprinting mid-stride, fully lit — clear radius, nothing touches him
+  const gl = ctx.createRadialGradient(640, 430, 20, 640, 430, 150); gl.addColorStop(0, 'rgba(255,220,140,0.35)'); gl.addColorStop(1, 'rgba(255,220,140,0)');
+  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(640, 430, 150, 0, Math.PI * 2); ctx.fill();
+  drawTurkey(640, 420, 1.9, { run: 0.7 });
+  // two knives arc through CLEAR AIR above the table, never crossing Gobble; one quivers in clear wall space
+  knife(480, 300, -0.7, 1.2); motionLines(430, 285, 3, 46, 'rgba(255,255,255,0.8)');
+  knife(820, 290, 0.5, 1.2); motionLines(760, 275, 3, 46, 'rgba(255,255,255,0.8)');
+  ctx.save(); ctx.translate(960, 180); ctx.rotate(0.15); knife(0, 0, 0, 1.0); ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(952, 168); ctx.lineTo(946, 162); ctx.moveTo(968, 168); ctx.lineTo(974, 162); ctx.stroke();
+  // labels — all in verified clear space, on solid dark bars
+  pill(24, 96, "The oven's hot!", 15, '#ffe9b0');
+  pill(1010, 250, 'COME BACK!', 15, '#ffe9b0');
+  pill(1080, 620, 'HONK! THE BARN!', 15, '#ffe9b0');
+  ctx.font = 'bold 15px system-ui, sans-serif';
+  const fb = ctx.measureText('FEED-TIME RUSH').width + 24;
+  ctx.fillStyle = 'rgba(20,12,6,0.88)'; rr(640 - fb / 2, 92, fb, 32, 8); ctx.fill();
+  ctx.fillStyle = '#ffd24a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('FEED-TIME RUSH', 640, 109);
+  ctx.textAlign = 'left';
+  // THE HUD — the R10 fix: the SAME drawHUD as every other leg, so hearts +
+  // HANK/GOBBLE meters are fully in-frame (y 10..52), never clipped at the top.
+  drawHUD({ score: 1840, corn: 388, leg: 4, lives: 3, combo: 1, hank: 0.45, gobble: 0.9, burst: 2 });
+  // banner drawn after HUD so it sits in the top band clear of the window (ends x~780, window starts x1010)
+  const bn = 'THE OLD BARN — LEG 4';
+  ctx.font = 'bold 17px system-ui, sans-serif';
+  const bw2 = ctx.measureText(bn).width + 28;
+  ctx.fillStyle = 'rgba(20,12,6,0.88)'; rr(640 - bw2 / 2, 8, bw2, 40, 8); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,220,150,0.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#ffe9b0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(bn, 640, 29);
+  ctx.textAlign = 'left';
+}
+function stagedShop(){
+  rng = mulberry32(4108);
+  ctx.fillStyle = grad(0, 0, W, 300, '#ffe9a0', '#f7a83c', true); ctx.fillRect(0, 0, W, 300);
+  const sg = ctx.createRadialGradient(1120, 70, 10, 1120, 70, 120); sg.addColorStop(0, 'rgba(255,250,220,0.95)'); sg.addColorStop(1, 'rgba(255,250,220,0)');
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(1120, 70, 120, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff8d8'; ctx.beginPath(); ctx.arc(1120, 70, 36, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath(); ctx.ellipse(220, 80, 70, 20, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(700, 60, 80, 22, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(950, 130, 60, 16, 0, 0, Math.PI * 2); ctx.fill();
+  // red-and-white striped market awning across the top
+  for (let i = 0; i < 16; i++){ ctx.fillStyle = i % 2 ? '#f7f0e0' : '#c92a1e'; ctx.beginPath(); ctx.moveTo(i * 80, 0); ctx.lineTo(i * 80 + 80, 0); ctx.lineTo(i * 80 + 66, 74); ctx.lineTo(i * 80 + 14, 74); ctx.closePath(); ctx.fill(); }
+  ctx.fillStyle = '#8a1a10'; ctx.fillRect(0, 74, W, 8);
+  // bunting row of small coloured triangles under the awning
+  const cols = ['#e83a2e', '#ffd24a', '#4ac84a', '#4a8ad9', '#b080e0'];
+  for (let i = 0; i < 20; i++){ ctx.fillStyle = cols[i % 5]; ctx.beginPath(); ctx.moveTo(30 + i * 62, 92); ctx.lineTo(58 + i * 62, 92); ctx.lineTo(44 + i * 62, 116); ctx.closePath(); ctx.fill(); }
+  ctx.strokeStyle = 'rgba(60,30,10,0.6)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, 92); ctx.lineTo(W, 92); ctx.stroke();
+  // dark banner top-centre
+  bar(440, 124, 0, 'MARKET STALL — BETWEEN LEGS', 20, '#ffe9b0');
+  // ONE row of 8 LIGHT-COLOUR upgrade cards across the middle
+  const cardW = 142, cardH = 168, gap = 10, x0 = 24, y0 = 178;
+  UPGRADES.forEach((u, i) => {
+    const x = x0 + i * (cardW + gap);
+    const owned = i === 0;
+    ctx.fillStyle = owned ? '#b8e8a0' : '#f7ead0'; rr(x, y0, cardW, cardH, 10); ctx.fill();
+    ctx.strokeStyle = owned ? '#4a8a3a' : '#8a6a3a'; ctx.lineWidth = 2; ctx.stroke();
+    // circular medallion at top
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + cardW / 2, y0 + 34, 22, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#3a2410'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 11px system-ui, sans-serif'; ctx.fillText(u.icon, x + cardW / 2, y0 + 34);
+    ctx.font = 'bold 15px system-ui, sans-serif'; ctx.fillText(u.name, x + cardW / 2, y0 + 74);
+    ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = '#5a3a1a';
+    ctx.fillText(u.desc, x + cardW / 2, y0 + 96);
+    ctx.font = 'bold 14px system-ui, sans-serif'; ctx.fillStyle = owned ? '#2a6a1a' : '#a83a12';
+    ctx.fillText(owned ? 'OWNED' : u.price + ' corn', x + cardW / 2, y0 + 122);
+    ctx.fillStyle = '#3a2410'; ctx.font = 'bold 13px system-ui, sans-serif'; ctx.fillText('[' + u.key + ']', x + cardW / 2, y0 + 148);
+  });
+  ctx.textAlign = 'left';
+  // PICK ONE REFIT CARD panel
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(140, 366, 1000, 150, 12); ctx.fill();
+  ctx.fillStyle = '#ffe9b0'; ctx.textAlign = 'center'; ctx.font = 'bold 18px system-ui, sans-serif';
+  ctx.fillText('PICK ONE REFIT CARD', 640, 388);
+  REFITS.slice(0, 3).forEach((r, i) => {
+    const x = 190 + i * 310;
+    ctx.fillStyle = r.tint; rr(x, 402, 280, 96, 10); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,12,6,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#1a0f08'; ctx.font = 'bold 12px system-ui, sans-serif'; ctx.fillText(r.rarity, x + 140, 420);
+    ctx.font = 'bold 18px system-ui, sans-serif'; ctx.fillText(r.name, x + 140, 444);
+    ctx.font = '13px system-ui, sans-serif'; ctx.fillText(r.set + ' — ' + r.desc, x + 140, 466);
+    ctx.font = 'bold 13px system-ui, sans-serif'; ctx.fillText('press ' + (i + 1), x + 140, 486);
+  });
+  ctx.textAlign = 'left';
+  // bottom bar: route left, corn + save/map pills right
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(24, 540, 1232, 54, 10); ctx.fill();
+  ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 16px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+  ctx.fillText('ROUTE: 1 Barnyard > 2 Cornfield > 3 Pumpkin > 4 Barn > 5 Orchard > 6 Creek > 7 Golden Gate', 40, 568);
+  pill(1010, 552, 'CORN: 640', 14, '#ffd24a');
+  pill(1130, 552, 'SAVE [S] MAP [M]', 14, '#ffe9b0');
+  // Marge far left with HONK! Knife! pill; Wing Boots first! pill far right with a hen; Henrietta at far right edge
+  drawMarge(60, 656, 0.85, true);
+  pill(112, 632, 'HONK! Knife!', 14, '#ffe9b0');
+  drawChicken(1150, 640, 0.9, '#f7f0e0', true);
+  pill(960, 620, 'Wing Boots first!', 14, '#ffe9b0');
+  drawChicken(1240, 660, 0.7, '#d9c898', true);
+}
+/* ---- live screens ---- */
+function drawMap(){
+  rng = mulberry32(777);
+  ctx.fillStyle = grad(0, 0, W, 720, '#ffe9a0', '#e8a83c', true); ctx.fillRect(0, 0, W, 720);
+  ctx.fillStyle = '#7ab83a'; ctx.fillRect(0, 420, W, 300);
+  ctx.fillStyle = '#4a8a2a';
+  for (let i = 0; i < 30; i++){ ctx.beginPath(); ctx.arc(R(0, 1280), R(430, 700), R(8, 20), 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(340, 16, 600, 56, 10); ctx.fill();
+  ctx.fillStyle = '#ffe9b0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 26px system-ui, sans-serif'; ctx.fillText('SEVEN FENCES — THE ROAD HOME', 640, 45);
+  ctx.textAlign = 'left';
+  // route line through 7 fence nodes
+  const nodes = [[120, 560], [300, 480], [480, 540], [640, 440], [820, 520], [1000, 450], [1160, 540]];
+  ctx.strokeStyle = '#8a5a2a'; ctx.lineWidth = 5; ctx.setLineDash([10, 8]);
+  ctx.beginPath(); nodes.forEach((n, i) => i ? ctx.lineTo(n[0], n[1]) : ctx.moveTo(n[0], n[1])); ctx.stroke(); ctx.setLineDash([]);
+  nodes.forEach((n, i) => {
+    const done = S.legsCleared.includes(i + 1);
+    ctx.fillStyle = done ? '#4ac84a' : (i + 1 === S.leg ? '#ffd24a' : '#f7f0e0');
+    ctx.beginPath(); ctx.arc(n[0], n[1], 26, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3a2410'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#1a0f08'; ctx.textAlign = 'center'; ctx.font = 'bold 20px system-ui, sans-serif'; ctx.fillText(String(i + 1), n[0], n[1] + 1);
+    ctx.fillStyle = '#1a0f08'; ctx.font = 'bold 13px system-ui, sans-serif';
+    ctx.fillText(LEGS[i].short, n[0], n[1] + 44);
+    if (done) { ctx.fillStyle = '#2a6a1a'; ctx.font = 'bold 13px system-ui, sans-serif'; ctx.fillText('CLEARED', n[0], n[1] - 38); }
+    ctx.textAlign = 'left';
+  });
+  drawTurkey(nodes[S.leg - 1][0], nodes[S.leg - 1][1] - 52, 0.9, { run: 0.4 });
+  // flock portraits + quotes
+  const flock = [
+    ['Henrietta', '"Flap like you mean it!"'], ['Gus', '"HONK! Knife!"'],
+    ['Daffodil', '"Follow the safe logs!"'], ['Percy', '"OINK! I will block him!"'],
+  ];
+  flock.forEach((f, i) => {
+    const x = 60 + i * 310;
+    ctx.fillStyle = 'rgba(20,12,6,0.88)'; rr(x, 110, 280, 76, 10); ctx.fill();
+    ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 16px system-ui, sans-serif'; ctx.fillText(f[0], x + 70, 132);
+    ctx.fillStyle = '#e8d8b0'; ctx.font = '14px system-ui, sans-serif'; ctx.fillText(f[1], x + 70, 158);
+    if (i === 0) drawChicken(x + 34, 150, 0.9, '#f7f0e0', true);
+    if (i === 1) drawGoat(x + 34, 150, 0.9);
+    if (i === 2) drawDuck(x + 34, 150, 0.9);
+    if (i === 3) drawPig(x + 34, 150, 0.9, false);
+  });
+  // save slots strip
+  ctx.fillStyle = 'rgba(20,12,6,0.88)'; rr(340, 620, 600, 64, 10); ctx.fill();
+  const slots = listSlots();
+  ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+  slots.forEach((s, i) => ctx.fillText('Slot ' + (i + 1) + ': ' + (s ? ('corn ' + s.corn + ', legs ' + s.legsCleared.length) : 'empty'), 360 + i * 200, 652));
+  ctx.fillStyle = '#ffd24a'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('ENTER run leg ' + S.leg + '  •  H shop  •  1-3 save  •  Arrows pick a leg', 640, 700);
+  ctx.textAlign = 'left';
+}
+function drawShopLive(){
+  stagedShop();
+  ctx.fillStyle = 'rgba(20,12,6,0.92)'; rr(24, 610, 1232, 60, 10); ctx.fill();
+  ctx.fillStyle = '#ffd24a'; ctx.font = 'bold 17px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+  ctx.fillText('YOUR CORN: ' + S.corn + '   •   1-8 buy upgrade   •   1-3 refit (press again on refit row)   •   S save   •   M map   •   ENTER next leg', 44, 641);
+  if (S.msg) { ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 16px system-ui, sans-serif'; ctx.fillText(S.msg, 44, 664); }
 }
 
-/* ---------- live play scene (pseudo-3D chase down the road) ---------- */
-let ents = [], spawnT = 0, burstFx = 0, decoyT = 0, stunT = 0;
-function spawnEnt() {
-  const leg = LEGS[S.leg - 1];
-  const r = Math.random();
-  const lane = Math.floor(Math.random() * 3) - 1;
-  let type = 'corn';
-  if (r < 0.34) type = 'corn';
-  else if (r < 0.46) type = 'fence';
-  else if (r < 0.56) type = 'hay';
-  else if (r < 0.66) type = 'gravy';
-  else if (r < 0.76) type = 'pumpkin';
-  else if (r < 0.86) type = S.leg === 4 ? 'oven' : 'knife';
-  else type = 'corn';
-  ents.push({ type: type, lane: lane, z: 1 });
-  if (S.rush === 'THE GREAT GRAVY FLOOD' && Math.random() < 0.4) ents.push({ type: 'gravy', lane: Math.floor(Math.random() * 3) - 1, z: 1 });
+/* ---- live play: pseudo-3D perspective road ---- */
+function legSky(leg){
+  const L = LEGS[leg - 1];
+  ctx.fillStyle = grad(0, 0, W, 300, L.sky[0], L.sky[1], true); ctx.fillRect(0, 0, W, 300);
 }
-function project(lane, z) {
-  /* perspective: far = small near the vanishing point, near = big near the camera */
-  const depth = 1 - z;
-  const scale = lerp(0.12, 1.15, depth * depth * 0.7 + depth * 0.3);
-  const x = 640 + lane * lerp(30, 300, depth) * (1 - depth * 0.15);
-  const y = lerp(250, 640, depth);
-  return { x: x, y: y, s: scale };
-}
-function drawPlay(t, dt) {
-  const leg = LEGS[S.leg - 1];
-  /* sky + sun + hills */
-  ctx.fillStyle = grad(0, 0, 0, 260, [[0, leg.sky[0]], [0.6, leg.sky[1]], [1, leg.sky[2]]]);
-  ctx.fillRect(0, 0, W, 260);
-  circle(1060, 70, 34, 'rgba(255,243,201,0.9)');
-  ctx.fillStyle = '#5a4a2a';
-  ctx.beginPath(); ctx.moveTo(0, 260); ctx.quadraticCurveTo(300, 200, 640, 250); ctx.quadraticCurveTo(980, 290, 1280, 220); ctx.lineTo(1280, 300); ctx.lineTo(0, 300); ctx.closePath(); ctx.fill();
-  /* mid farm buildings: barn + farmhouse + windmill */
-  ctx.fillStyle = '#8a3a22'; ctx.fillRect(180, 196, 90, 56);
-  poly([[170, 198], [225, 164], [280, 198]], '#6b2a18');
-  ctx.fillStyle = '#d9c49a'; ctx.fillRect(980, 206, 80, 46);
-  poly([[972, 208], [1020, 178], [1068, 208]], '#8a6a3a');
-  ctx.strokeStyle = '#5d3410'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(640, 250); ctx.lineTo(640, 180); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(640, 200); ctx.lineTo(610, 170); ctx.moveTo(640, 200); ctx.lineTo(670, 168); ctx.stroke();
-  /* ground plane + road receding to the vanishing point */
-  ctx.fillStyle = leg.ground; ctx.fillRect(0, 260, W, H - 260);
-  ctx.fillStyle = grad(0, 260, 0, H, [[0, 'rgba(255,220,160,0.25)'], [1, 'rgba(0,0,0,0.25)']]);
-  ctx.fillRect(0, 260, W, H - 260);
-  const roadG = grad(560, 260, 720, 260, [[0, '#c9a86a'], [0.5, '#e8c98a'], [1, '#c9a86a']]);
-  ctx.fillStyle = roadG;
-  ctx.beginPath(); ctx.moveTo(600, 260); ctx.lineTo(680, 260); ctx.lineTo(980, 720); ctx.lineTo(300, 720); ctx.closePath(); ctx.fill();
-  /* dotted route line down the road */
-  ctx.fillStyle = '#fff3c9';
-  for (let i = 0; i < 12; i++) {
-    const d = (i / 12 + (S.dist % 40) / 480) % 1;
-    const p = project(0, 1 - d);
-    circle(p.x, p.y, lerp(2, 7, 1 - (1 - d)), '#fff3c9');
+function drawPlay(){
+  const L = LEGS[S.leg - 1];
+  rng = mulberry32(S.seed + S.leg * 131 + Math.floor(S.dist / 40));
+  legSky(S.leg);
+  if (S.leg === 3) { drawMoon(1120, 80, 28); }
+  // far hills + mid farm buildings (parallax layer 1-2)
+  ctx.fillStyle = L.accent; ctx.globalAlpha = 0.5;
+  ctx.beginPath(); ctx.ellipse(300, 300, 320, 70, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(1000, 310, 380, 80, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#a83a2a'; ctx.fillRect(180, 220, 90, 60); ctx.fillStyle = '#7a2418';
+  ctx.beginPath(); ctx.moveTo(172, 222); ctx.lineTo(225, 190); ctx.lineTo(278, 222); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#d9c898'; ctx.fillRect(1000, 230, 80, 50);
+  ctx.fillStyle = '#6a4a2a'; ctx.beginPath(); ctx.moveTo(992, 232); ctx.lineTo(1040, 202); ctx.lineTo(1088, 232); ctx.closePath(); ctx.fill();
+  // ground plane in perspective
+  const gravy = S.rush && S.rush.name === 'THE GREAT GRAVY FLOOD';
+  ctx.fillStyle = gravy ? '#6a3a1e' : grad(0, 300, W, 420, L.ground, '#5a3418', true);
+  ctx.fillRect(0, 300, W, 420);
+  // road trapezoid receding to vanishing point
+  ctx.fillStyle = gravy ? '#8a4a2a' : '#c9a86a';
+  ctx.beginPath(); ctx.moveTo(430, 720); ctx.lineTo(600, 300); ctx.lineTo(680, 300); ctx.lineTo(850, 720); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(60,30,10,0.4)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(430, 720); ctx.lineTo(600, 300); ctx.moveTo(850, 720); ctx.lineTo(680, 300); ctx.stroke();
+  // dotted route line on the ground
+  ctx.fillStyle = '#fff';
+  for (let i = 0; i < 14; i++){
+    const t = i / 14, z = (t + (S.dist % 40) / 40 / 14) % 1;
+    const y = 300 + z * 420, x = 640 + (z - 0.5) * 0;
+    ctx.beginPath(); ctx.arc(x, y, 2 + z * 4, 0, Math.PI * 2); ctx.fill();
   }
-  /* fences + grass whipping past in the near foreground */
-  ctx.fillStyle = '#5d3a1a';
+  // near fences / grass whipping past (parallax layer 3)
   const off = (S.dist * 3) % 160;
-  for (let i = -1; i < 9; i++) {
-    const fx = i * 160 - off;
-    ctx.fillRect(fx, 560, 10, 90); ctx.fillRect(fx + 700, 560, 10, 90);
+  for (let x = -160 + off; x < W + 160; x += 160){
+    drawFence(x, 470, 120, 40, 3);
+    ctx.strokeStyle = '#4a8a2a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x + 20, 700); ctx.lineTo(x + 30, 640); ctx.moveTo(x + 40, 700); ctx.lineTo(x + 34, 646); ctx.stroke();
   }
-  ctx.fillRect(0, 600, W, 8); ctx.fillRect(0, 640, W, 8);
-  ctx.strokeStyle = '#5a9a3a'; ctx.lineWidth = 3;
-  for (let i = 0; i < 20; i++) {
-    const gx = (i * 67 + S.dist * 5) % W, gy = 660 + (i % 3) * 18;
-    ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + 6, gy - 16); ctx.stroke();
-  }
-  /* rush world change */
-  if (S.rush === 'THE GREAT GRAVY FLOOD') {
-    ctx.fillStyle = 'rgba(160,90,30,0.4)';
-    ctx.beginPath(); ctx.moveTo(0, 380 + Math.sin(t * 2) * 8); ctx.lineTo(W, 380 + Math.cos(t * 2) * 8); ctx.lineTo(W, 470); ctx.lineTo(0, 470); ctx.closePath(); ctx.fill();
-  }
-  if (S.rush === 'THE HARVEST MOON STAMPEDE') {
-    ctx.fillStyle = 'rgba(210,180,140,0.25)';
-    for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.ellipse((i * 220 + S.dist * 2) % W, 420 + i * 30, 60, 18, 0, 0, Math.PI * 2); ctx.fill(); }
-  }
-  /* entities, far to near */
-  const sorted = ents.slice().sort((a, b) => b.z - a.z);
-  for (const e of sorted) {
-    const p = project(e.lane, e.z);
-    if (e.type === 'corn') {
-      circle(p.x, p.y, 7 * p.s + 2, '#ffd76a');
-      ctx.strokeStyle = '#8a5a1a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p.x, p.y, 7 * p.s + 2, 0, Math.PI * 2); ctx.stroke();
-    } else if (e.type === 'gravy') {
-      ctx.fillStyle = 'rgba(160,90,30,0.85)';
-      ctx.beginPath(); ctx.ellipse(p.x, p.y, 46 * p.s, 12 * p.s, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,220,160,0.45)';
-      ctx.beginPath(); ctx.ellipse(p.x, p.y - 2 * p.s, 34 * p.s, 6 * p.s, 0, 0, Math.PI * 2); ctx.fill();
-    } else if (e.type === 'fence') {
-      ctx.fillStyle = '#5d3a1a'; ctx.fillRect(p.x - 30 * p.s, p.y - 34 * p.s, 60 * p.s, 8 * p.s);
-      ctx.fillRect(p.x - 26 * p.s, p.y - 34 * p.s, 7 * p.s, 44 * p.s); ctx.fillRect(p.x + 19 * p.s, p.y - 34 * p.s, 7 * p.s, 44 * p.s);
-    } else if (e.type === 'hay') {
-      drawHayBale(p.x, p.y, p.s);
-    } else if (e.type === 'pumpkin') {
-      drawPumpkin(p.x, p.y, p.s, t);
-    } else if (e.type === 'oven') {
-      drawOven(p.x - 50 * p.s, p.y - 90 * p.s, 100 * p.s, 100 * p.s, t);
-    } else if (e.type === 'knife') {
-      drawKnife(p.x, p.y - 30 * p.s, p.s, -0.4 + Math.sin(t * 6) * 0.2, true);
+  if (S.leg === 2) { for (let i = 0; i < 10; i++){ const cx = R(40, 1240); ctx.fillStyle = '#2a5a12'; ctx.fillRect(cx, 330 + (i % 4) * 60, 10, 90); drawCorn(cx + 5, 330 + (i % 4) * 60, 0.8); } }
+  if (S.leg === 3) { drawPumpkin(120, 660, 1.1, 0.2); drawPumpkin(1120, 640, 1.3, -0.2); }
+  if (S.leg === 6) { ctx.fillStyle = 'rgba(120,180,220,0.8)'; ctx.fillRect(0, 560, W, 160); ctx.fillStyle = '#8a6a3a'; ctx.fillRect(300, 600, 200, 18); ctx.fillRect(800, 620, 180, 18); }
+  // entities depth-sorted (far first)
+  const ents = S.entities.slice().sort((a, b) => b.z - a.z);
+  for (const e of ents){
+    const sc = 0.25 + e.z * 1.05;
+    const x = 640 + (e.lane - 1) * (90 + e.z * 260) + (e.z - 0.5) * 40;
+    const y = 300 + e.z * 400;
+    if (e.kind === 'corn') drawCorn(x, y, sc * 1.2);
+    else if (e.kind === 'goldcorn') { ctx.fillStyle = 'rgba(255,210,70,0.35)'; ctx.beginPath(); ctx.arc(x, y, 26 * sc, 0, Math.PI * 2); ctx.fill(); drawCorn(x, y, sc * 1.6); }
+    else if (e.kind === 'fence') drawFence(x - 40 * sc, y, 80 * sc, 34 * sc, 2);
+    else if (e.kind === 'hay') { ctx.fillStyle = '#d9b83a'; rr(x - 26 * sc, y - 20 * sc, 52 * sc, 34 * sc, 6); ctx.fill(); }
+    else if (e.kind === 'trap') { ctx.fillStyle = '#3a3a3a'; ctx.beginPath(); ctx.arc(x, y, 16 * sc, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#c8c8c8'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 16 * sc, 0, Math.PI); ctx.stroke(); }
+    else if (e.kind === 'knife') knife(x, y, S.t * 4, sc * 1.2);
+    else if (e.kind === 'puddle') {
+      ctx.fillStyle = 'rgba(168,90,46,0.75)'; ctx.beginPath(); ctx.ellipse(x, y, 60 * sc, 14 * sc, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,220,160,0.5)'; ctx.beginPath(); ctx.ellipse(x, y - 2, 44 * sc, 7 * sc, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    else if (e.kind === 'oven') {
+      const og = ctx.createRadialGradient(x, y - 20 * sc, 4, x, y - 20 * sc, 60 * sc); og.addColorStop(0, '#fff0a0'); og.addColorStop(0.5, '#ff8a2a'); og.addColorStop(1, '#a83a08');
+      ctx.fillStyle = og; rr(x - 40 * sc, y - 60 * sc, 80 * sc, 60 * sc, 8); ctx.fill();
+      ctx.fillStyle = '#ff5a2a'; ctx.beginPath(); ctx.moveTo(x - 14 * sc, y - 4 * sc); ctx.quadraticCurveTo(x, y - 34 * sc, x + 14 * sc, y - 4 * sc); ctx.closePath(); ctx.fill();
     }
   }
-  /* Gobble: sliding on gravy = low lean + spray; else sprinting */
-  const gx = 640 + S.lane * 190, gy = 560 - (S.jumpT > 0 ? Math.sin(S.jumpT / 0.45 * Math.PI) * 70 : 0);
-  if (S.sliding > 0) {
-    ctx.save(); ctx.translate(gx, gy + 18); ctx.rotate(0.35); ctx.restore();
-    drawTurkey(gx, gy + 14, 1.0, t, false);
-    ctx.strokeStyle = 'rgba(255,230,180,0.7)'; ctx.lineWidth = 3;
-    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(gx - 40 - i * 10, gy + 40); ctx.lineTo(gx - 70 - i * 12, gy + 46); ctx.stroke(); }
-    pill('GRAVY SLIDE!', gx, gy - 92, 18, '#ffd76a');
-  } else {
-    drawTurkey(gx, gy, 1.0, t, false);
+  // decoy feather burst
+  if (S.decoy){
+    ctx.save(); ctx.globalAlpha = Math.max(0, S.decoy.t);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(S.decoy.x, S.decoy.y, 60 * (1.4 - S.decoy.t), 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 10; i++){ const a = i / 10 * Math.PI * 2; feather(S.decoy.x + Math.cos(a) * 40 * (1.4 - S.decoy.t), S.decoy.y + Math.sin(a) * 30 * (1.4 - S.decoy.t), 7, a); }
+    ctx.restore();
+    drawTurkey(S.decoy.x, S.decoy.y, 0.7, { run: 0.3 });
   }
-  /* feather burst decoy exploding mid-air */
-  if (decoyT > 0) {
-    const dx = gx + 90, dy = gy - 120;
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.beginPath(); ctx.arc(dx, dy, 34 * (1 - decoyT), 0, Math.PI * 2); ctx.stroke();
+  // Hank + Biscuit chase from behind — bigger, closer to the camera, looming
+  const hankX = 300 + S.hank * 120;
+  drawHank(hankX, 620, 1.35, { lunge: true });
+  drawDog(hankX + 150, 640, 1.1);
+  // Gobble runs AWAY from the camera, into the screen
+  const gx = 640 + (S.lane - 1) * 130;
+  const gy = 560 - S.jumpY;
+  if (S.sliding){
+    ctx.fillStyle = 'rgba(168,90,46,0.55)'; ctx.beginPath(); ctx.ellipse(gx, 640, 110, 14, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(dx, dy, 44 * (1 - decoyT * 0.5), 0, Math.PI * 2); ctx.stroke();
-    drawTurkey(dx, dy, 0.55, t, false);
-    pill('FEATHER BURST!', dx, dy - 70, 16, '#bfe0f5');
+    for (let i = 0; i < 3; i++){ ctx.beginPath(); ctx.moveTo(gx - 120 + i * 14, 636 + i * 6); ctx.lineTo(gx - 40, 636 + i * 6); ctx.stroke(); }
   }
-  /* Hank looming behind at bottom-left, Biscuit behind right */
-  drawFarmer(268, 648, 1.15, t, false);
-  if (stunT > 0) {
-    ctx.fillStyle = '#ffd76a';
-    for (let i = 0; i < 3; i++) { const sx = 250 + i * 22, sy = 560 + Math.sin(t * 10 + i) * 5; poly([[sx, sy - 6], [sx + 5, sy + 4], [sx - 5, sy + 4]], '#ffd76a'); }
+  drawTurkey(gx, gy, 1.35, { run: S.t });
+  // stun stars over Hank
+  if (S.stunT > 0){ ctx.fillStyle = '#ffd24a'; ctx.font = 'bold 22px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('* * *', hankX, 480); ctx.textAlign = 'left'; }
+  // rush banner + caller line
+  if (S.rush && S.rushT > 0){
+    bar(390, 90, 0, S.rush.name, 22, '#ffd24a');
+    pill(360, 140, S.rush.line, 15, '#ffe9b0');
   }
-  drawDog(1020, 640, 0.9, t, true);
-  /* rush banner */
-  if (S.rush && S.rushT > 0) pill(S.rush, 640, 130, 26, '#ffe9b0');
-  if (S.msgT > 0) pill(S.msg, 640, 180, 18, '#ffe9b0');
-  drawHUD({ score: S.score, corn: S.corn, combo: S.combo, leg: S.leg, legName: leg.name, lives: S.lives, hank: S.hank, gobble: S.gobble, burst: S.burst });
+  if (S.msg && S.msgT > 0) pill(500, 200, S.msg, 16, '#ffe9b0');
+  drawHUD({});
+  // progress + controls footer
+  ctx.fillStyle = 'rgba(20,12,6,0.8)'; rr(440, 668, 400, 34, 8); ctx.fill();
+  ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 14px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('DIST ' + Math.floor(S.dist) + ' / ' + S.legLen + '   •   Arrows move   •   Space gobble   •   Shift burst', 640, 686);
+  ctx.textAlign = 'left';
 }
-/* ---------- map / results / end screens ---------- */
-function drawMap(t) {
-  ctx.fillStyle = grad(0, 0, 0, H, [[0, '#ffe9a8'], [0.5, '#f5b545'], [1, '#c98a3a']]);
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#5a8a3a'; ctx.fillRect(0, 480, W, 240);
-  /* winding route with 7 fence nodes */
-  const nodes = [[120, 620], [300, 520], [470, 580], [640, 460], [820, 540], [1000, 450], [1160, 560]];
-  ctx.strokeStyle = '#fff3c9'; ctx.lineWidth = 5; ctx.setLineDash([12, 10]);
-  ctx.beginPath(); ctx.moveTo(nodes[0][0], nodes[0][1]);
-  for (let i = 1; i < nodes.length; i++) ctx.lineTo(nodes[i][0], nodes[i][1]);
-  ctx.stroke(); ctx.setLineDash([]);
-  for (let i = 0; i < 7; i++) {
-    const n = nodes[i], done = S.legsCleared.includes(i + 1);
-    circle(n[0], n[1], 26, done ? '#5ac94a' : (i + 1 === S.leg ? '#ffd76a' : '#f5ead0'));
-    ctx.strokeStyle = '#5d3410'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(n[0], n[1], 26, 0, Math.PI * 2); ctx.stroke();
-    text(done ? '✓' : String(i + 1), n[0], n[1] + 1, 22, '#1c1006', 'center');
-    text(LEGS[i].short, n[0], n[1] + 44, 14, '#3a2410', 'center');
-  }
-  rr(20, 20, 700, 64, 10, 'rgba(20,10,4,0.88)');
-  text('FARM MAP — SEVEN FENCES TO FREEDOM', 360, 52, 24, '#ffe9b0', 'center');
-  /* flock portraits + quotes */
-  for (let i = 0; i < 6; i++) {
-    const px = 80 + i * 210, py = 150;
-    rr(px - 70, py - 60, 180, 130, 10, 'rgba(20,10,4,0.85)');
-    text(CAST_QUOTES[i][0], px + 20, py - 40, 17, '#ffe9b0', 'center');
-    text(CAST_QUOTES[i][1], px + 20, py + 12, 13, '#f5d9a0', 'center');
-  }
-  /* save slots + instructions */
-  rr(20, 300, 420, 120, 10, 'rgba(20,10,4,0.88)');
-  text('SAVE SLOTS — press S to save, L to load', 230, 326, 16, '#ffe9b0', 'center');
-  for (let i = 0; i < 3; i++) text('Slot ' + (i + 1) + ' — ' + (saveExists(i) ? 'saved: leg ' + (saveData(i).legsCleared.length + 1) + ', corn ' + saveData(i).corn : 'empty'), 230, 354 + i * 22, 14, '#f5d9a0', 'center');
-  rr(840, 300, 420, 120, 10, 'rgba(20,10,4,0.88)');
-  text('HOW TO RUN', 1050, 326, 16, '#ffe9b0', 'center');
-  text('Press 1–7 to run a leg · B for the shop', 1050, 354, 14, '#f5d9a0', 'center');
-  text('Arrows / WASD steer · Space gobble · Shift burst', 1050, 380, 14, '#f5d9a0', 'center');
-  text('Score ' + S.score + ' · Corn ' + S.corn + ' · Lives ' + S.lives, 640, 700, 18, '#3a2410', 'center');
+/* ---- results / caught / escaped ---- */
+function gradeFor(score){ return score >= 2400 ? 'S' : score >= 1800 ? 'A' : score >= 1200 ? 'B' : 'C'; }
+function drawResults(){
+  ctx.fillStyle = grad(0, 0, W, 720, '#3a2a5a', '#1a0f2a', true); ctx.fillRect(0, 0, W, 720);
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(290, 30, 700, 660, 14); ctx.fill();
+  ctx.fillStyle = '#ffe9b0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 30px system-ui, sans-serif'; ctx.fillText('LEG ' + S.leg + ' COMPLETE!', 640, 66);
+  ctx.font = 'bold 64px system-ui, sans-serif'; ctx.fillStyle = '#ffd24a'; ctx.fillText('GRADE ' + S.grade, 640, 136);
+  ctx.font = 'bold 20px system-ui, sans-serif'; ctx.fillStyle = '#ffe9b0';
+  ctx.fillText('SCORE ' + S.score + '   •   CORN ' + S.corn + '   •   BEST COMBO x' + S.bestCombo, 640, 186);
+  // score-by-leg bar chart
+  ctx.textAlign = 'left'; ctx.font = 'bold 16px system-ui, sans-serif'; ctx.fillText('SCORE BY LEG', 340, 224);
+  const max = Math.max(1, ...Object.values(S.legScores));
+  LEGS.forEach((L, i) => {
+    const v = S.legScores[i + 1] || 0, y = 244 + i * 30;
+    ctx.fillStyle = '#3a2418'; rr(340, y, 560, 20, 5); ctx.fill();
+    ctx.fillStyle = v ? '#ffd24a' : '#5a4a3a'; rr(340, y, Math.max(4, 560 * v / max), 20, 5); ctx.fill();
+    ctx.fillStyle = '#ffe9b0'; ctx.font = '13px system-ui, sans-serif';
+    ctx.fillText((i + 1) + '. ' + L.short + ' — ' + v, 350, y + 10);
+  });
+  ctx.fillText('RUSHES COMPLETED: ' + S.rushesDone.length + ' / 6', 340, 470);
+  ctx.fillText('FEATS:', 340, 496);
+  const feats = ['Gravy Slide ridden', 'Feather Burst used', 'Gobble Stun landed', 'Golden Corn found', 'Auntie Maple met', 'No-hit leg'];
+  feats.forEach((f, i) => { ctx.fillStyle = S.feats[f] ? '#4ac84a' : '#8a7a6a'; ctx.fillText((S.feats[f] ? '[x] ' : '[ ] ') + f, 340, 520 + i * 22); });
+  ctx.fillStyle = '#ffd24a'; ctx.font = 'bold 16px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('LEGS CLEARED: ' + S.legsCleared.join(', ') + '   •   ENTER map   •   H shop', 640, 664);
+  ctx.textAlign = 'left';
+  // flock cheering mid-jump
+  drawChicken(330, 640, 0.9, '#f7f0e0', true); drawDuck(950, 640, 0.9); drawPig(990, 660, 0.8, false);
+  drawTurkey(640, 600, 1.0, { run: 0.8 });
 }
-function drawResults(t) {
-  ctx.fillStyle = 'rgba(20,10,4,0.92)'; ctx.fillRect(0, 0, W, H);
-  rr(190, 60, 900, 600, 14, '#f5ead0');
-  ctx.strokeStyle = '#8a5a22'; ctx.lineWidth = 3; ctx.strokeRect(192, 62, 896, 596);
-  text('LEG ' + S.leg + ' COMPLETE — ' + LEGS[S.leg - 1].name.toUpperCase(), 640, 104, 26, '#3a2410', 'center');
-  text('GRADE', 400, 170, 20, '#8a5a1a', 'center');
-  text(S.grade, 400, 230, 72, S.grade === 'S' ? '#c9a800' : '#3a5a8a', 'center');
-  text('SCORE ' + S.score, 640, 170, 22, '#3a2410', 'center');
-  text('CORN ' + S.corn + ' · BEST COMBO x' + S.bestCombo, 640, 204, 18, '#5d4a2a', 'center');
-  /* score-by-leg bar chart */
-  text('SCORE BY LEG', 640, 300, 18, '#3a2410', 'center');
-  for (let i = 0; i < 7; i++) {
-    const bx = 300 + i * 100, val = legScore(i + 1), bh = clamp(val / 30, 4, 120);
-    ctx.fillStyle = i + 1 === S.leg ? '#c9a800' : '#8a5a22';
-    ctx.fillRect(bx, 420 - bh, 56, bh);
-    text(LEGS[i].short, bx + 28, 442, 12, '#3a2410', 'center');
-    text(String(val), bx + 28, 462, 12, '#5d4a2a', 'center');
-  }
-  text('RUSHES COMPLETED ' + S.rushesDone.length + '/6', 400, 520, 16, '#3a2410', 'center');
-  text('GRAVY SLIDES ' + S.slides, 880, 520, 16, '#3a2410', 'center');
-  text('Feats: ' + (S.feats.join(' · ') || 'none yet'), 640, 556, 15, '#5d4a2a', 'center');
-  text('Legs cleared: ' + (S.legsCleared.join(', ') || 'none yet'), 640, 586, 15, '#5d4a2a', 'center');
-  pill('ENTER — BACK TO MAP', 640, 632, 18, '#ffe9b0');
+function drawCaught(){
+  ctx.fillStyle = grad(0, 0, W, 720, '#5a1a12', '#1a0805', true); ctx.fillRect(0, 0, W, 720);
+  // oven door mid-swing, Hank mid-grab with the turkey in his arms, Marge mid-reach
+  ctx.fillStyle = '#4a2a18'; rr(80, 120, 220, 320, 10); ctx.fill();
+  const og = ctx.createRadialGradient(190, 280, 6, 190, 280, 90); og.addColorStop(0, '#fff0a0'); og.addColorStop(0.5, '#ff8a2a'); og.addColorStop(1, '#a83a08');
+  ctx.fillStyle = og; rr(100, 180, 180, 200, 8); ctx.fill();
+  ctx.save(); ctx.translate(100, 180); ctx.rotate(-0.5); ctx.fillStyle = '#2a1608'; rr(0, 0, 30, 200, 6); ctx.fill(); ctx.restore();
+  drawHank(640, 420, 1.5, { lunge: true });
+  drawTurkey(700, 380, 0.9, { run: 0.2 });
+  drawMarge(1000, 420, 1.1, true);
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(340, 40, 600, 90, 12); ctx.fill();
+  ctx.fillStyle = '#ff8a7a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 40px system-ui, sans-serif'; ctx.fillText('CAUGHT!', 640, 76);
+  ctx.font = 'bold 19px system-ui, sans-serif'; ctx.fillStyle = '#ffe9b0';
+  ctx.fillText('ON THE MENU… Hank got you!  Score ' + S.score, 640, 108);
+  ctx.font = 'bold 20px system-ui, sans-serif'; ctx.fillStyle = '#ffd24a';
+  ctx.fillText('ENTER retry   •   M back to map', 640, 680);
+  ctx.textAlign = 'left';
 }
-function drawCaught(t) {
-  ctx.fillStyle = grad(0, 0, 0, H, [[0, '#4a1a10'], [1, '#1c0e04']]);
-  ctx.fillRect(0, 0, W, H);
-  drawFarmer(520, 430, 1.2, t, false);
-  drawTurkey(620, 400, 0.8, t + 2, false);
-  drawMarge(780, 430, 1.0, t);
-  drawOven(980, 380, 220, 220, t);
-  rr(240, 60, 800, 110, 12, 'rgba(20,10,4,0.9)');
-  text('ON THE MENU… HANK GOT YOU!', 640, 100, 30, '#ff9a8a', 'center');
-  text('The oven was already hot. The carving knife never rests.', 640, 140, 17, '#f5d9a0', 'center');
-  text('Score ' + S.score + ' · Corn ' + S.corn + ' · Legs cleared ' + S.legsCleared.length + '/7', 640, 620, 18, '#ffe9b0', 'center');
-  pill('R — RETRY LEG    M — BACK TO MAP', 640, 668, 18, '#ffe9b0');
+function drawEscaped(){
+  ctx.fillStyle = grad(0, 0, W, 720, '#ffcf5e', '#ff7a2e', true); ctx.fillRect(0, 0, W, 720);
+  drawMoon(1120, 90, 30);
+  // golden gate: two posts + arch, Gobble mid-leap through it, flock cheering behind
+  ctx.fillStyle = '#8a6a2a'; ctx.fillRect(480, 180, 26, 300); ctx.fillRect(774, 180, 26, 300);
+  ctx.fillStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(640, 200, 160, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#fff4c8'; ctx.font = 'bold 26px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('GOLDEN GATE', 640, 150);
+  drawChicken(300, 560, 1.0, '#f7f0e0', true); drawChicken(980, 560, 1.0, '#d9c898', true);
+  drawDog(380, 600, 1.0); drawDuck(900, 600, 1.0); drawPig(1050, 620, 0.9, false); drawGoat(220, 600, 0.9);
+  drawTurkey(640, 380, 1.6, { run: 0.9 });
+  ctx.fillStyle = 'rgba(20,12,6,0.9)'; rr(340, 40, 600, 96, 12); ctx.fill();
+  ctx.fillStyle = '#4ac84a'; ctx.font = 'bold 40px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+  ctx.fillText('ESCAPED!', 640, 76);
+  ctx.font = 'bold 19px system-ui, sans-serif'; ctx.fillStyle = '#ffe9b0';
+  ctx.fillText('FREE! The Wild Woods welcome you.  Final score ' + S.score, 640, 112);
+  ctx.font = 'bold 20px system-ui, sans-serif'; ctx.fillStyle = '#ffd24a';
+  ctx.fillText('ENTER play again   •   M back to map', 640, 690);
+  ctx.textAlign = 'left';
 }
-function drawEscaped(t) {
-  ctx.fillStyle = grad(0, 0, 0, H, [[0, '#ffd76a'], [0.6, '#f59a3a'], [1, '#7a4a1e']]);
-  ctx.fillRect(0, 0, W, H);
-  /* golden gate */
-  ctx.fillStyle = '#c9a800'; ctx.fillRect(560, 180, 20, 260); ctx.fillRect(700, 180, 20, 260);
-  ctx.fillStyle = '#ffd76a'; ctx.fillRect(540, 160, 200, 26);
-  ctx.fillStyle = '#fff3c9'; ctx.beginPath(); ctx.arc(640, 320, 60, 0, Math.PI * 2); ctx.fill();
-  drawTurkey(640, 420, 1.2, t, false);
-  drawChicken(480, 560, 0.9, t, false, '#f5ead0');
-  drawChicken(800, 560, 0.9, t + 1, true, '#c9a86a');
-  drawDog(560, 600, 0.9, t, false);
-  drawGoat(720, 600, 0.9, t, true);
-  rr(240, 40, 800, 110, 12, 'rgba(20,10,4,0.9)');
-  text('FREE! THE WILD WOODS WELCOME YOU.', 640, 80, 28, '#ffe9b0', 'center');
-  text('Seven fences, one farmer, and a turkey who refuses to be dinner.', 640, 120, 17, '#ffd76a', 'center');
-  text('FINAL GRADE ' + S.grade + ' · SCORE ' + S.score + ' · CORN ' + S.corn + ' · RUSHES ' + S.rushesDone.length + '/6', 640, 660, 18, '#3a2410', 'center');
-  pill('M — BACK TO MAP    R — RUN IT AGAIN', 640, 700 - 8, 16, '#ffe9b0');
+
+/* ---- game flow ---- */
+function startLeg(n){
+  S.leg = n; S.dist = 0; S.entities = []; S.spawnT = 0; S.rush = null; S.rushT = 0;
+  S.lives = 3; S.combo = 1; S.hank = 0.45; S.gobble = 0.9; S.burst = S.upgrades.pouch ? 3 : 2;
+  S.sliding = false; S.slide = false; S.stunT = 0; S.invulnT = 0; S.decoy = null;
+  S.speed = 6 + (S.upgrades.boots ? 1.5 : 0);
+  S.screen = 'play'; S.msg = 'LEG ' + n + ' — ' + LEGS[n - 1].name.toUpperCase(); S.msgT = 90;
+  show('Leg ' + n + ' started');
 }
-/* ---------- save slots ---------- */
-function saveExists(slot) { try { return !!localStorage.getItem('gobble-save-' + slot); } catch (e) { return false; } }
-function saveData(slot) {
-  try { return JSON.parse(localStorage.getItem('gobble-save-' + slot) || 'null') || { corn: 0, legsCleared: [] }; }
-  catch (e) { return { corn: 0, legsCleared: [] }; }
-}
-function doSave(slot) {
-  const data = { corn: S.corn, score: S.score, legsCleared: S.legsCleared, legScores: S.legScores, upgrades: S.upgrades, refits: S.refits, rushesDone: S.rushesDone, slides: S.slides, savedAt: Date.now() };
-  try { localStorage.setItem('gobble-save-' + slot, JSON.stringify(data)); } catch (e) { /* headless may block */ }
-  S.msg = 'SAVED TO SLOT ' + (slot + 1); S.msgT = 2; sfx('coin');
-}
-function doLoad(slot) {
-  const d = saveData(slot); if (!d || !saveExists(slot)) return false;
-  S.corn = d.corn; S.score = d.score || 0; S.legsCleared = d.legsCleared || [];
-  S.legScores = d.legScores || {}; S.upgrades = d.upgrades || { 0: true }; S.refits = d.refits || [];
-  S.rushesDone = d.rushesDone || []; S.slides = d.slides || 0;
-  S.msg = 'LOADED SLOT ' + (slot + 1); S.msgT = 2; return true;
-}
-/* ---------- leg flow ---------- */
-function startLeg(n) {
-  S.leg = n; S.dist = 0; S.hank = 0.35; S.burst = S.upgrades[2] ? 3 : 2; S.burstMax = S.burst;
-  S.gobble = 1; S.lane = 1; S.jumpT = 0; S.sliding = 0; S.slideLock = 0;
-  S.rush = LEGS[n - 1].rush; S.rushT = 3.5;
-  if (!S.rushesDone.includes(S.rush)) S.rushesDone.push(S.rush);
-  ents = []; spawnT = 0; burstFx = 0; decoyT = 0; stunT = 0;
-  S.screen = 'play'; S.paused = false;
-  S.msg = 'LEG ' + n + ' — ' + LEGS[n - 1].name.toUpperCase(); S.msgT = 2;
-}
-function completeLeg() {
-  const gained = 400 + Math.round(S.dist / 10) + S.corn;
-  S.score += gained;
-  S.legScores[S.leg] = (S.legScores[S.leg] || 0) + gained;
-  S.grade = gradeFor(S.legScores[S.leg]);
+function completeLeg(){
+  const legScore = 400 + S.corn * 2 + Math.floor(S.dist) + S.bestCombo * 100;
+  S.legScores[S.leg] = legScore; S.score += legScore;
   if (!S.legsCleared.includes(S.leg)) S.legsCleared.push(S.leg);
-  if (S.leg === 7) { S.screen = 'escaped'; } else { S.screen = 'results'; }
-  sfx('win');
+  S.grade = gradeFor(legScore);
+  S.screen = 'results'; sfx('win'); show('Leg ' + S.leg + ' complete, grade ' + S.grade);
 }
-function loseLife(kind) {
-  if (S.upgrades[4] && !S._sturdyUsed) { S._sturdyUsed = true; S.msg = 'STURDY LEGS SAVED YOU!'; S.msgT = 2; return; }
-  S.lives--; S.combo = 1; S.hank = 0.4; S.shake = 0.4; sfx('hit');
-  S.msg = kind === 'oven' ? 'OVEN BURN!' : kind === 'knife' ? 'KNIFE HIT!' : 'CAUGHT BY A TRAP!';
-  S.msgT = 2;
-  if (S.lives <= 0) { S.screen = 'caught'; }
+function hit(kind){
+  if (S.invulnT > 0 || S.screen !== 'play') return false;
+  const resist = S.upgrades.scarf && kind === 'oven';
+  if (resist) { show('Warm Scarf resisted the oven!'); return false; }
+  S.lives--; S.combo = 1; S.hank = Math.min(1, S.hank + 0.2); S.invulnT = 90; sfx('hit');
+  show(kind === 'oven' ? 'Oven heat! -1 life' : kind === 'knife' ? 'Knife hit! -1 life' : 'Hit! -1 life');
+  if (S.lives <= 0){ S.screen = 'caught'; sfx('lose'); }
+  return true;
 }
-function doBurst() {
-  if (S.burst <= 0 || S.screen !== 'play') return false;
-  S.burst--; burstFx = 1; decoyT = 1; S.hank = Math.max(0.1, S.hank - 0.25);
-  if (!S.feats.includes('Feather Burst used')) S.feats.push('Feather Burst used');
-  sfx('burst'); return true;
+function spawnEntity(){
+  const kinds = ['corn', 'corn', 'corn', 'corn', 'fence', 'hay', 'trap', 'knife', 'puddle', 'goldcorn'];
+  if (S.leg === 4) kinds.push('oven', 'oven', 'knife');
+  const kind = pick(kinds);
+  S.entities.push({ kind, lane: RI(0, 2), z: 0.02 });
 }
-function doGobble() {
-  if (S.gobble < 0.5 || S.screen !== 'play') return false;
-  S.gobble = 0; stunT = 2; S.hank = Math.max(0.1, S.hank - 0.15);
-  if (!S.feats.includes('Gobble Stun landed')) S.feats.push('Gobble Stun landed');
-  sfx('gobble'); return true;
+function triggerSlide(){
+  S.slide = true; S.sliding = true; S.slideT = 75; S.feats['Gravy Slide ridden'] = true;
+  S.speed = 11; sfx('slide'); show('GRAVY SLIDE!');
 }
-/* ---------- main loop ---------- */
-let lastT = 0, lastFrame = 0;
-function step(dt) {
-  S.time += dt;
-  if (S.msgT > 0) S.msgT -= dt;
-  if (S.rushT > 0) S.rushT -= dt;
-  if (S.shake > 0) S.shake -= dt;
-  if (S.screen === 'play' && !S.paused) {
-    const speed = S.sliding > 0 ? 150 : 62;
-    S.dist += speed * dt;
-    if (S.sliding > 0) { S.sliding -= dt; S.slideLock = 0.4; }
-    if (S.slideLock > 0) S.slideLock -= dt;
-    if (S.jumpT > 0) S.jumpT -= dt;
-    S.hank += dt * (S.upgrades[6] ? 0.012 : 0.02) * (stunT > 0 ? 0 : 1);
-    if (stunT > 0) stunT -= dt;
-    if (decoyT > 0) decoyT -= dt;
-    S.gobble = clamp(S.gobble + dt * 0.08, 0, 1);
-    spawnT -= dt;
-    if (spawnT <= 0) { spawnEnt(); spawnT = 0.55 + Math.random() * 0.5; }
-    for (const e of ents) e.z -= dt * (S.sliding > 0 ? 0.55 : 0.32);
-    /* collisions at the near plane */
-    for (const e of ents) {
-      if (e.z <= 0.06 && e.z > -0.05 && e.lane === S.lane && S.jumpT <= 0) {
-        if (e.type === 'corn') {
-          S.score += 10 * S.combo; S.corn += 1;
-          S.combo = clamp(S.combo + 1, 1, 5); S.bestCombo = Math.max(S.bestCombo, S.combo);
-          if (S.combo >= 5 && !S.feats.includes('Combo reached x5')) S.feats.push('Combo reached x5');
-          sfx('coin'); e.z = -1;
-        } else if (e.type === 'gravy') {
-          if (S.sliding <= 0) { S.sliding = 1.2; S.slides++; if (!S.feats.includes('Gravy Slide ridden')) S.feats.push('Gravy Slide ridden'); sfx('slide'); }
-          e.z = -1;
-        } else if (e.type === 'fence' || e.type === 'hay' || e.type === 'pumpkin') {
-          loseLife('trap'); e.z = -1;
-        } else if (e.type === 'oven') {
-          if (!S.upgrades[7]) loseLife('oven'); e.z = -1;
-        } else if (e.type === 'knife') {
-          loseLife('knife'); e.z = -1;
-        }
-      }
-    }
-    ents = ents.filter((e) => e.z > -0.1);
-    if (S.hank >= 1) { loseLife('trap'); if (S.lives <= 0) S.screen = 'caught'; }
-    if (S.lives === 3 && !S.feats.includes('All 3 hearts kept')) { /* kept so far */ }
-    if (S.dist >= S.distMax) completeLeg();
+function update(dt){
+  S.t += dt; S.frame++;
+  if (S.msgT > 0) S.msgT--;
+  if (S.screen !== 'play') return;
+  // rush at 40% distance
+  if (!S.rush && S.dist > S.legLen * 0.4){
+    const r = S.leg === 3 ? RUSHES[4] : S.leg === 4 ? RUSHES[0] : pick(RUSHES);
+    S.rush = r; S.rushT = 200;
+    if (!S.rushesDone.includes(r.name)) S.rushesDone.push(r.name);
+    show(r.name);
   }
+  if (S.rushT > 0) S.rushT--;
+  if (S.stunT > 0) S.stunT--;
+  if (S.invulnT > 0) S.invulnT--;
+  if (S.decoy){ S.decoy.t -= 0.02; if (S.decoy.t <= 0) S.decoy = null; }
+  if (S.sliding){ S.slideT--; if (S.slideT <= 0){ S.sliding = false; S.speed = 6 + (S.upgrades.boots ? 1.5 : 0); } }
+  // jump physics
+  if (S.jumpV !== 0 || S.jumpY > 0){ S.jumpY += S.jumpV; S.jumpV -= 1.6; if (S.jumpY <= 0){ S.jumpY = 0; S.jumpV = 0; } }
+  // Hank closes in unless stunned / quiet steps
+  const hankRate = S.stunT > 0 ? -0.004 : (S.upgrades.steps ? 0.0012 : 0.0022);
+  S.hank = Math.max(0.05, Math.min(1, S.hank + hankRate));
+  if (S.hank > 0.97){ hit('hank'); S.hank = 0.5; }
+  S.dist += S.speed * dt * 0.9;
+  S.spawnT -= dt;
+  if (S.spawnT <= 0){ spawnEntity(); S.spawnT = R(14, 30); }
+  for (const e of S.entities) e.z += 0.012 * dt * (S.speed / 6);
+  // collisions at z ~ 1
+  for (let i = S.entities.length - 1; i >= 0; i--){
+    const e = S.entities[i];
+    if (e.z >= 1){
+      S.entities.splice(i, 1);
+      if (e.lane === S.lane && S.jumpY < 30){
+        if (e.kind === 'corn'){ S.corn += 1; S.score += 10 * S.combo; S.combo = Math.min(5, S.combo + 0.25); S.bestCombo = Math.max(S.bestCombo, Math.floor(S.combo)); sfx('coin'); }
+        else if (e.kind === 'goldcorn'){ S.corn += 5; S.score += 50 * S.combo; S.feats['Golden Corn found'] = true; sfx('coin'); }
+        else if (e.kind === 'puddle'){ triggerSlide(); }
+        else if (e.kind === 'oven') hit('oven');
+        else if (e.kind === 'knife') hit('knife');
+        else if (e.kind === 'fence' || e.kind === 'hay' || e.kind === 'trap') hit(e.kind);
+      }
+      continue;
+    }
+    if (e.z < -0.05) S.entities.splice(i, 1);
+  }
+  if (S.dist >= S.legLen) completeLeg();
 }
-function render() {
-  ctx.save();
-  if (S.shake > 0) ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
-  const t = S.time;
-  if (S.screen === 'title') shotTitle(t);
-  else if (S.screen === 'map') drawMap(t);
-  else if (S.screen === 'shop') { shotShop(t); pill('1–8 buy · Z/X/C refit · S save · M map', 640, 396, 14, '#ffe9b0'); }
-  else if (S.screen === 'play') drawPlay(t, 0);
-  else if (S.screen === 'results') drawResults(t);
-  else if (S.screen === 'caught') drawCaught(t);
-  else if (S.screen === 'escaped') drawEscaped(t);
-  ctx.restore();
+function render(){
+  ctx.clearRect(0, 0, W, H);
+  const hintEl = document.getElementById('hint');
+  if (hintEl) hintEl.style.display = (!S.shot && S.screen === 'title') ? 'block' : 'none';
+  if (S.shot === 'play') stagedPlay();
+  else if (S.shot === 'title') stagedTitle();
+  else if (S.shot === 'barn') stagedBarn();
+  else if (S.shot === 'shop') stagedShop();
+  else if (S.screen === 'title') stagedTitle();
+  else if (S.screen === 'map') drawMap();
+  else if (S.screen === 'shop') drawShopLive();
+  else if (S.screen === 'play') drawPlay();
+  else if (S.screen === 'results') drawResults();
+  else if (S.screen === 'caught') drawCaught();
+  else if (S.screen === 'escaped') drawEscaped();
+  else if (S.screen === 'paused'){ drawPlay(); ctx.fillStyle = 'rgba(20,12,6,0.7)'; ctx.fillRect(0, 0, W, H); bar(480, 320, 0, 'PAUSED — P resume, M map', 22, '#ffe9b0'); }
 }
-function frame(ts) {
-  const now = ts / 1000;
-  const dt = lastT ? clamp(now - lastT, 0, 0.1) : 0.016;
-  lastT = now; lastFrame = performance.now();
-  step(dt); render();
-  requestAnimationFrame(frame);
+let rafId = 0, lastNow = 0;
+function loop(now){
+  rafId = requestAnimationFrame(loop);
+  const dt = Math.min(3, (now - lastNow) / 16.7 || 1); lastNow = now; S.lastTick = now;
+  if (!S.paused) update(dt);
+  render();
 }
-/* watchdog: headless Chrome rAF can stall on long runs — tick manually if quiet > 400 ms.
-   In ?shot= staging mode the loop never starts, so the watchdog must stay out. */
+/* rAF watchdog: headless Chrome can stall rAF on long runs — tick manually if quiet >400ms */
 setInterval(() => {
-  if (window.GOBBLE_SHOT) return;
-  if (performance.now() - lastFrame > 400) { step(0.25); render(); lastFrame = performance.now(); }
+  if (performance.now() - S.lastTick > 400 && !S.paused){ update(1); render(); S.lastTick = performance.now(); }
 }, 250);
-/* ---------- input ---------- */
-function laneMove(d) {
-  if (S.screen !== 'play' || S.sliding > 0 || S.slideLock > 0) return;
-  S.lane = clamp(S.lane + d, -1, 1);
+function show(m){ S.msg = m; S.msgT = 120; }
+
+/* ---- input ---- */
+function buyUpgrade(i){
+  const u = UPGRADES[i]; if (!u) return false;
+  const key = u.name.toLowerCase().replace(/[^a-z]/g, '').slice(0, 5);
+  if (S.upgrades[key]) { show(u.name + ' already owned'); return false; }
+  if (S.corn < u.price){ show('Not enough corn for ' + u.name); return false; }
+  S.corn -= u.price; S.upgrades[key] = true; sfx('coin'); show(u.name + ' bought!');
+  return true;
 }
-window.addEventListener('keydown', (ev) => {
-  const k = ev.key;
-  if (k === 'm' || k === 'M') { muted = !muted; return; }
-  if (S.screen === 'title' && (k === 'Enter' || k === ' ')) { S.screen = 'map'; sfx('coin'); return; }
-  if (S.screen === 'map') {
-    if (k >= '1' && k <= '7') { startLeg(Number(k)); return; }
-    if (k === 'b' || k === 'B') { S.screen = 'shop'; return; }
-    if (k === 's' || k === 'S') { doSave(S.saveSlot); return; }
-    if (k === 'l' || k === 'L') { doLoad(S.saveSlot); return; }
+function pickRefit(i){
+  const r = REFITS[i]; if (!r) return false;
+  S.refit = r; S.refitTaken = true; sfx('coin'); show('Refit: ' + r.name + ' (' + r.set + ')');
+  return true;
+}
+function doGobble(){
+  if (S.screen !== 'play') return;
+  sfx('gobble'); S.stunT = 120; S.feats['Gobble Stun landed'] = true; S.gobble = Math.max(0.2, S.gobble - 0.25);
+  show('GOBBLE! Hank stunned!');
+}
+function doBurst(){
+  if (S.screen !== 'play' || S.burst <= 0) return;
+  S.burst--; S.feats['Feather Burst used'] = true;
+  S.decoy = { x: 640 + (S.lane - 1) * 130, y: 480, t: 1 };
+  S.hank = Math.max(0.05, S.hank - 0.3); sfx('burst'); show('FEATHER BURST!');
+}
+addEventListener('keydown', (e) => {
+  const k = e.key;
+  if (S.shot) return;
+  if (k === 'm' || k === 'M'){ S.muted = !S.muted; return; }
+  if (k === 'p' || k === 'P'){ if (S.screen === 'play'){ S.screen = 'paused'; S.paused = true; } else if (S.screen === 'paused'){ S.screen = 'play'; S.paused = false; } return; }
+  if (S.screen === 'title' && (k === 'Enter')){ S.screen = 'map'; startTheme(); return; }
+  if (S.screen === 'map'){
+    if (k === 'Enter'){ startLeg(S.leg); return; }
+    if (k === 'h' || k === 'H'){ S.screen = 'shop'; return; }
+    if (k === 'ArrowLeft'){ S.leg = Math.max(1, S.leg - 1); return; }
+    if (k === 'ArrowRight'){ S.leg = Math.min(7, S.leg + 1); return; }
+    if (k >= '1' && k <= '3'){ saveSlot(+k - 1); show('Saved to slot ' + k); return; }
     return;
   }
-  if (S.screen === 'shop') {
-    if (k >= '1' && k <= '8') {
-      const i = Number(k) - 1, u = UPGRADES[i];
-      if (!S.upgrades[i] && S.corn >= u.price) { S.corn -= u.price; S.upgrades[i] = true; S.msg = u.name.toUpperCase() + ' BOUGHT!'; S.msgT = 2; sfx('coin'); }
-      return;
-    }
-    if (k === 'z' || k === 'Z') { if (!S.refits.includes(0)) { S.refits.push(0); S.msg = 'REFIT: BARN BOOTS'; S.msgT = 2; } return; }
-    if (k === 'x' || k === 'X') { if (!S.refits.includes(1)) { S.refits.push(1); S.msg = 'REFIT: MAPLE CHARM'; S.msgT = 2; } return; }
-    if (k === 'c' || k === 'C') { if (!S.refits.includes(2)) { S.refits.push(2); S.msg = 'REFIT: CREEK WADERS'; S.msgT = 2; } return; }
-    if (k === 's' || k === 'S') { doSave(S.saveSlot); return; }
-    if (k === 'm' || k === 'M') { S.screen = 'map'; return; }
+  if (S.screen === 'shop'){
+    if (k === 'Enter'){ startLeg(S.leg); return; }
+    if (k === 'm' || k === 'M'){ S.screen = 'map'; return; }
+    if (k === 's' || k === 'S'){ saveSlot(0); show('Saved to slot 1'); return; }
+    if (k >= '1' && k <= '8'){ buyUpgrade(+k - 1); return; }
     return;
   }
-  if (S.screen === 'play') {
-    if (k === 'ArrowLeft' || k === 'a' || k === 'A') laneMove(-1);
-    else if (k === 'ArrowRight' || k === 'd' || k === 'D') laneMove(1);
-    else if ((k === 'ArrowUp' || k === 'w' || k === 'W') && S.jumpT <= 0) { S.jumpT = 0.45; sfx('jump'); }
-    else if (k === ' ') doGobble();
-    else if (k === 'Shift') doBurst();
-    else if (k === 'p' || k === 'P') S.paused = !S.paused;
+  if (S.screen === 'play'){
+    if (k === 'ArrowLeft' || k === 'a'){ if (!S.sliding) S.lane = Math.max(0, S.lane - 1); return; }
+    if (k === 'ArrowRight' || k === 'd'){ if (!S.sliding) S.lane = Math.min(2, S.lane + 1); return; }
+    if ((k === 'ArrowUp' || k === 'w') && S.jumpY === 0){ S.jumpV = 16; sfx('jump'); return; }
+    if (k === ' '){ e.preventDefault(); doGobble(); return; }
+    if (k === 'Shift'){ doBurst(); return; }
+    if (k === 's' || k === 'S'){ saveSlot(0); show('Saved to slot 1'); return; }
     return;
   }
-  if (S.screen === 'results' && k === 'Enter') { S.screen = 'map'; return; }
-  if (S.screen === 'caught') {
-    if (k === 'r' || k === 'R') { S.lives = 3; startLeg(S.leg); return; }
-    if (k === 'm' || k === 'M') { S.screen = 'map'; return; }
-    return;
-  }
-  if (S.screen === 'escaped') {
-    if (k === 'm' || k === 'M') { S.screen = 'map'; return; }
-    if (k === 'r' || k === 'R') { resetRun(); startLeg(1); return; }
-    return;
-  }
+  if (S.screen === 'results' && k === 'Enter'){ S.screen = 'map'; return; }
+  if (S.screen === 'caught' && k === 'Enter'){ startLeg(S.leg); return; }
+  if (S.screen === 'escaped' && k === 'Enter'){ freshRun(); S.screen = 'map'; return; }
+  if ((S.screen === 'caught' || S.screen === 'escaped' || S.screen === 'results') && (k === 'm' || k === 'M')){ S.screen = 'map'; return; }
 });
-cv.addEventListener('click', (ev) => {
+cv.addEventListener('click', (e) => {
   const r = cv.getBoundingClientRect();
-  const x = (ev.clientX - r.left) * (W / r.width), y = (ev.clientY - r.top) * (H / r.height);
-  if (S.screen === 'title') { S.screen = 'map'; return; }
-  if (S.screen === 'map') {
-    const nodes = [[120, 620], [300, 520], [470, 580], [640, 460], [820, 540], [1000, 450], [1160, 560]];
-    for (let i = 0; i < 7; i++) if (Math.hypot(x - nodes[i][0], y - nodes[i][1]) < 34) { startLeg(i + 1); return; }
-    if (y > 300 && y < 420 && x > 840) { S.screen = 'shop'; return; }
-    return;
+  const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+  if (S.screen === 'title'){ S.screen = 'map'; startTheme(); return; }
+  if (S.screen === 'play'){
+    if (x < W / 3) S.lane = Math.max(0, S.lane - 1);
+    else if (x > 2 * W / 3) S.lane = Math.min(2, S.lane + 1);
+    else if (S.jumpY === 0){ S.jumpV = 16; sfx('jump'); }
   }
-  if (S.screen === 'shop') {
-    for (let i = 0; i < 8; i++) {
-      const cx = 20 + i * 153;
-      if (x >= cx && x <= cx + 145 && y >= 170 && y <= 380) {
-        const u = UPGRADES[i];
-        if (!S.upgrades[i] && S.corn >= u.price) { S.corn -= u.price; S.upgrades[i] = true; S.msg = u.name.toUpperCase() + ' BOUGHT!'; S.msgT = 2; sfx('coin'); }
-        return;
-      }
-    }
-    for (let i = 0; i < 3; i++) {
-      const cx = 170 + i * 325;
-      if (x >= cx && x <= cx + 290 && y >= 440 && y <= 544) { if (!S.refits.includes(i)) { S.refits.push(i); S.msg = 'REFIT: ' + REFITS[i].name.toUpperCase(); S.msgT = 2; } return; }
-    }
-    return;
-  }
-  if (S.screen === 'play') {
-    if (x < W / 2) laneMove(-1); else laneMove(1);
-    return;
-  }
-  if (S.screen === 'results' && y > 600) { S.screen = 'map'; return; }
-  if (S.screen === 'caught') { S.lives = 3; startLeg(S.leg); return; }
-  if (S.screen === 'escaped') { S.screen = 'map'; return; }
 });
-/* ---------- driver API (headless playtest) ---------- */
+
+/* ---- test / playtest API ---- */
 window.GOBBLE = {
-  version: 'r9',
-  get screen() { return S.screen; },
-  get score() { return S.score; },
-  get corn() { return S.corn; },
-  get lives() { return S.lives; },
-  get leg() { return S.leg; },
-  get legsCleared() { return S.legsCleared.slice(); },
-  get legScores() { return Object.assign({}, S.legScores); },
-  get upgrades() { return Object.assign({}, S.upgrades); },
-  get refits() { return S.refits.slice(); },
-  get rushesDone() { return S.rushesDone.slice(); },
-  get slides() { return S.slides; },
-  get grade() { return S.grade; },
-  get hank() { return S.hank; },
-  get dist() { return S.dist; },
-  get labelOverlaps() { return window.GOBBLE_LABEL_OVERLAPS || 0; },
-  state: function () {
-    return { screen: S.screen, score: S.score, corn: S.corn, lives: S.lives, leg: S.leg, legsCleared: S.legsCleared.slice(), legScores: Object.assign({}, S.legScores), upgrades: Object.assign({}, S.upgrades), refits: S.refits.slice(), rushesDone: S.rushesDone.slice(), slides: S.slides, grade: S.grade, hank: S.hank, dist: S.dist, burst: S.burst, combo: S.combo, muted: muted };
-  },
-  title: function () { S.screen = 'title'; },
-  map: function () { S.screen = 'map'; },
-  shop: function () { S.screen = 'shop'; },
-  startLeg: function (n) { startLeg(n); },
-  buy: function (i) {
-    const u = UPGRADES[i];
-    if (!u || S.upgrades[i] || S.corn < u.price) return false;
-    S.corn -= u.price; S.upgrades[i] = true; return true;
-  },
-  refit: function (i) { if (S.refits.includes(i)) return false; S.refits.push(i); return true; },
-  save: function (slot) { doSave(slot || 0); return true; },
-  loadGame: function (slot) { return doLoad(slot || 0); },
-  saveExists: function (slot) { return saveExists(slot || 0); },
-  setDist: function (v) { S.dist = v; },
-  setCorn: function (v) { S.corn = v; },
-  setScore: function (v) { S.score = v; },
-  tick: function (ms) { step(ms / 1000); render(); },
-  finishLeg: function () { if (S.screen === 'play') completeLeg(); return S.screen; },
-  hit: function (kind) { loseLife(kind || 'knife'); return S.lives; },
-  forceCaught: function () { S.lives = 1; loseLife('knife'); return S.screen; },
-  escapeLeg: function () { startLeg(7); S.dist = S.distMax - 1; step(0.1); return S.screen; },
-  slide: function () { S.sliding = 1.2; S.slides++; if (!S.feats.includes('Gravy Slide ridden')) S.feats.push('Gravy Slide ridden'); return S.slides; },
-  burst: function () { return doBurst(); },
-  gobble: function () { return doGobble(); },
-  reset: function () { resetRun(); S.screen = 'title'; },
+  get state(){ return { screen: S.screen, leg: S.leg, score: S.score, corn: S.corn, lives: S.lives, combo: S.combo, dist: S.dist, hank: S.hank, gobble: S.gobble, burst: S.burst, upgrades: S.upgrades, refit: S.refit, legsCleared: S.legsCleared, legScores: S.legScores, rushesDone: S.rushesDone, feats: S.feats, grade: S.grade, sliding: S.sliding, slide: S.slide, muted: S.muted, shot: S.shot }; },
+  goto(s){ S.screen = s; render(); return S.screen; },
+  startLeg(n){ startLeg(n); render(); return S.leg; },
+  completeLeg(){ completeLeg(); render(); return S.grade; },
+  hit(kind){ const r = hit(kind); render(); return r; },
+  forceCaught(){ S.lives = 1; S.invulnT = 0; hit('knife'); render(); return S.screen; },
+  escape(){ S.leg = 7; S.screen = 'escaped'; render(); return S.screen; },
+  buyUpgrade(i){ const r = buyUpgrade(i); render(); return r; },
+  pickRefit(i){ const r = pickRefit(i); render(); return r; },
+  save(i){ return saveSlot(i); },
+  load(i){ const r = loadSlot(i); render(); return r; },
+  triggerSlide(){ triggerSlide(); render(); return S.slide; },
+  gobble(){ doGobble(); render(); return S.stunT; },
+  burst(){ doBurst(); render(); return S.burst; },
+  setLeg(n){ S.leg = n; render(); return S.leg; },
+  setShot(s){ S.shot = s; render(); return S.shot; },
+  debugSpawn(kind, lane){ S.entities.push({ kind, lane: lane == null ? S.lane : lane, z: 0.9 }); render(); return S.entities.length; },
+  debugSetDist(d){ S.dist = d; render(); return S.dist; },
+  viewport(){ return { w: innerWidth, h: innerHeight, cw: cv.width, ch: cv.height }; },
 };
-/* ---------- boot: ?shot= staging hook or the live game ---------- */
-(function boot() {
-  const q = new URLSearchParams(location.search);
-  const shot = q.get('shot');
-  if (shot === 'play' || shot === 'title' || shot === 'barn' || shot === 'shop') {
-    /* staged shots are pure canvas — hide the DOM hint line */
-    const hint = document.getElementById('hint');
-    if (hint) hint.style.display = 'none';
-    S.time = 1.7;
-    if (shot === 'play') shotPlay(S.time);
-    else if (shot === 'title') shotTitle(S.time);
-    else if (shot === 'barn') shotBarn(S.time);
-    else shotShop(S.time);
-    window.GOBBLE_SHOT = shot;
-    window.GOBBLE_SHOT_READY = true;
-    return;
-  }
-  lastFrame = performance.now();
-  requestAnimationFrame(frame);
-})();
+
+/* ---- init: ?shot= staging hook (fixed seed, deterministic) ---- */
+const params = new URLSearchParams(location.search);
+const shot = params.get('shot');
+if (shot === 'play' || shot === 'title' || shot === 'barn' || shot === 'shop'){
+  S.shot = shot;
+  document.getElementById('hint').style.display = 'none';
+  rng = mulberry32(20261128);
+  render();
+} else {
+  lastNow = performance.now();
+  requestAnimationFrame(loop);
+}
 </script>
 </body>
 </html>
