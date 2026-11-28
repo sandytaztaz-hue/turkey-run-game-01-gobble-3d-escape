@@ -416,82 +416,228 @@ export function drawLegResult(ctx, G) {
 }
 
 export function drawReport(ctx, G) {
-  // VICTORY — "ESCAPED DINNER!": Gobble BIG centre-left with his chicks in
-  // the golden-hour sanctuary, Hank foiled at the far left, and a stat
-  // panel on the right with 4 cards, the rank title, the all-time best,
-  // and a big PLAY AGAIN / RESTART button. Reached by finishing leg 7
-  // and by the ?shot=victory staging hook.
   const run = G.run;
   const t = G.time;
   const grade = overallGrade(run);
-  const rank = grade === 'S' ? 'GRAND PARDONED LEGEND' : grade === 'A' ? 'MOONRISE HERO' : grade === 'B' ? 'BRAVE RUNNER' : grade === 'C' ? 'LUCKY BIRD' : 'GRAND PARDONED LEGEND';
-  const totalDist = LEGS.reduce((s, l) => s + l.length, 0);
-  // Real 3D sanctuary behind the victory panel; painted world is the fallback.
+  const rank = grade === 'S' ? 'GRAND PARDONED LEGEND'
+    : grade === 'A' ? 'MOONRISE HERO'
+    : grade === 'B' ? 'BRAVE RUNNER'
+    : 'LUCKY BIRD';
+  const total = LEGS.reduce((a, l) => a + (typeof l === 'number' ? l : l.length), 0);
+
+  // 2. Render the 3D world, or the painted fallback if it fails.
   const ok3d = renderVictory3D(G);
-  if (ok3d) blit3D(ctx);
-  if (!ok3d) {
-  art.drawSanctuaryWoods(ctx, t);
-  // Gobble BIG in the sanctuary clearing, chicks at his feet
-  art.softShadow(ctx, 330, 648, 130, 13, 0.36);
-  art.drawTurkey(ctx, 330, 644, 1.9, t, { runPhase: t * 6 });
-  art.drawChicken(ctx, 235, 668, 0.9, t, 3);
-  art.drawChicken(ctx, 300, 676, 0.85, t, 7);
-  art.drawChicken(ctx, 365, 672, 0.9, t, 11);
-  art.drawChicken(ctx, 425, 678, 0.8, t, 5);
-  // Hank foiled at the far left, hat in hand
-  art.drawHank(ctx, 110, 656, 1.0, t, { lunge: -0.1 });
-  } // end 2D victory-world fallback
+  if (ok3d) {
+    blit3D(ctx);
+  } else {
+    art.drawSanctuaryWoods(ctx, t);
+    art.softShadow(ctx, 330, 644, 60, 14, 0.3);
+    art.drawTurkey(ctx, 330, 644, 1.9, t * 6);
+    art.drawChicken(ctx, 235, 668, 0.9, t, 3);
+    art.drawChicken(ctx, 300, 676, 0.85, t, 7);
+    art.drawChicken(ctx, 365, 672, 0.9, t, 11);
+    art.drawChicken(ctx, 425, 678, 0.8, t, 5);
+    art.drawHank(ctx, 110, 656, 1.0, t, { lean: -0.15 });
+  }
+
+  // 3. Speech bubbles (above the characters, tails pointing down).
   art.speech(ctx, 'FOILED AGAIN!', 190, 470, true);
   art.speech(ctx, 'TURKEY SANCTUARY', 560, 462, true);
-  // stat panel, right side — clear of every character (Gobble's beak ends ~x 460)
-  const px = 700, py = 56, pw = 540, ph = 608;
-  ctx.fillStyle = 'rgba(20,12,6,0.55)';
-  art.rr(ctx, px + 6, py + 8, pw, ph, 20);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255,250,238,0.97)';
-  art.rr(ctx, px, py, pw, ph, 20);
-  ctx.fill();
-  ctx.strokeStyle = '#7a4a22';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  // header pill
-  ctx.fillStyle = '#2e7a3a';
-  art.rr(ctx, px + 24, py + 20, pw - 48, 56, 14);
-  ctx.fill();
-  ctx.strokeStyle = '#ffd94a';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  titleCase(ctx, 'ESCAPED DINNER!', px + pw / 2, py + 49, 'bold 34px Georgia, serif', '#fff6d8');
-  titleCase(ctx, 'Gobble outsmarted Hank, Marge & the ovens!', px + pw / 2, py + 100, 'italic 16px Georgia, serif', '#5a3a1a');
-  // 4 stat cards, 2 x 2
-  const cards = [
-    ['FINAL SCORE', run.score.toLocaleString('en-US')],
-    ['DISTANCE', totalDist.toLocaleString('en-US') + 'm / ' + totalDist.toLocaleString('en-US') + 'm'],
-    ['POULTS SAVED', (run.poultsSaved || 0) + ' Chicks'],
-    ['CLOSE CALLS', (run.closeCalls || 0) + ' Dodges'],
-  ];
-  for (let i = 0; i < 4; i++) {
-    const col = i % 2;
-    const row = Math.floor(i / 2);
-    const cx = px + 24 + col * 256;
-    const cy = py + 126 + row * 104;
-    ctx.fillStyle = '#f2e2bd';
-    art.rr(ctx, cx, cy, 240, 88, 12);
+
+  // 4. Narrow right-column panel: x=920, y=36, w=320, h=648.
+  const px = 920, py = 36, pw = 320, ph = 648;
+  const cx = px + pw / 2; // 1080
+  const ix = px + 24, iw = pw - 48; // inner x=944, inner w=272
+  const cream = '#fffaf0';
+  const brown = '#7a4a22';
+  const darkBrown = '#4a2c12';
+  const gold = '#ffd94a';
+  const green = '#2e7a3a';
+
+  function drawStar(sx, sy, r) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rad = i % 2 === 0 ? r : r * 0.45;
+      const ang = -Math.PI / 2 + i * Math.PI / 5;
+      const vx = sx + rad * Math.cos(ang);
+      const vy = sy + rad * Math.sin(ang);
+      if (i === 0) ctx.moveTo(vx, vy); else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = gold;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(122,74,34,0.6)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    titleCase(ctx, cards[i][0], cx + 120, cy + 22, 'bold 13px Georgia, serif', '#8a5a2a');
-    titleCase(ctx, cards[i][1], cx + 120, cy + 56, 'bold 26px Georgia, serif', '#4a2c12');
   }
-  // rank + all-time best
-  titleCase(ctx, 'RANK: ' + rank, px + pw / 2, py + 372, 'bold 19px Georgia, serif', '#4a2c12');
-  titleCase(ctx, 'ALL-TIME BEST: ' + run.score.toLocaleString('en-US') + ' PTS', px + pw / 2, py + 402, '15px Georgia, serif', '#8a5a2a');
-  titleCase(ctx, 'Seven fences, one pardon, and a turkey who', px + pw / 2, py + 432, 'italic 15px Georgia, serif', '#5a3a1a');
-  titleCase(ctx, 'outruns Thanksgiving into the night.', px + pw / 2, py + 454, 'italic 15px Georgia, serif', '#5a3a1a');
-  // big PLAY AGAIN button + back to title
-  G.buttons.push(button(ctx, px + 70, py + 482, pw - 140, 58, 'PLAY AGAIN / RESTART', 'bold 22px Georgia, serif', true, 'again'));
-  G.buttons.push(button(ctx, px + 140, py + 552, pw - 280, 40, 'Back to Title', 'bold 15px Georgia, serif', false, 'title'));
+
+  // Drop shadow, then the panel itself.
+  ctx.save();
+  art.rr(ctx, px + 6, py + 8, pw, ph, 20);
+  ctx.fillStyle = 'rgba(60, 30, 10, 0.35)';
+  ctx.fill();
+  art.rr(ctx, px, py, pw, ph, 20);
+  ctx.fillStyle = cream;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = brown;
+  ctx.stroke();
+  ctx.restore();
+
+  // Header pill.
+  ctx.save();
+  art.rr(ctx, ix, py + 18, iw, 46, 12);
+  ctx.fillStyle = green;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = gold;
+  ctx.stroke();
+  ctx.restore();
+  titleCase(ctx, 'ESCAPED DINNER!', cx, py + 18 + 23, 'bold 22px Georgia, serif', '#fff6d8');
+
+  // Tagline, two lines.
+  titleCase(ctx, 'Gobble outsmarted Hank,', cx, 116, 'italic 13px Georgia, serif', brown);
+  titleCase(ctx, 'Marge & the ovens!', cx, 132, 'italic 13px Georgia, serif', brown);
+
+  // SCORE HERO PLAQUE: dark green + gold double border.
+  const qy = 144, qh = 126;
+  ctx.save();
+  art.rr(ctx, ix, qy, iw, qh, 12);
+  ctx.fillStyle = '#1d5c29';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = gold;
+  ctx.stroke();
+  art.rr(ctx, ix + 4, qy + 4, iw - 8, qh - 8, 9);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = gold;
+  ctx.stroke();
+  ctx.restore();
+  drawStar(cx - 28, 160, 8);
+  drawStar(cx, 160, 8);
+  drawStar(cx + 28, 160, 8);
+  titleCase(ctx, 'FINAL SCORE', cx, 178, 'bold 12px Georgia, serif', gold);
+  titleCase(ctx, run.score.toLocaleString('en-US'), cx, 214, 'bold 42px Georgia, serif', '#fff6d8');
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx - 80, 232);
+  ctx.lineTo(cx + 80, 232);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = gold;
+  ctx.stroke();
+  ctx.restore();
+  titleCase(ctx, 'NEW ALL-TIME BEST', cx, 248, 'bold 11px Georgia, serif', gold);
+
+  // THREE STAT CARDS, one per row, each with its own accent, icon and spine.
+  const cards = [
+    {
+      label: 'DISTANCE', accent: '#2e7a3a',
+      value: total.toLocaleString('en-US') + 'm / ' + total.toLocaleString('en-US') + 'm',
+      icon: 'flag',
+    },
+    {
+      label: 'POULTS SAVED', accent: '#d9930d',
+      value: run.poultsSaved + ' Chicks',
+      icon: 'chick',
+    },
+    {
+      label: 'CLOSE CALLS', accent: '#d94f1e',
+      value: run.closeCalls + ' Dodges',
+      icon: 'bolt',
+    },
+  ];
+  let cy = 280;
+  for (const card of cards) {
+    const cardY = cy;
+    // Card body: white-to-cream gradient, warm-brown stroke.
+    ctx.save();
+    const grad = ctx.createLinearGradient(0, cardY, 0, cardY + 66);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(1, '#f7ead0');
+    art.rr(ctx, ix, cardY, iw, 66, 10);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = brown;
+    ctx.stroke();
+    // Solid accent spine along the left edge, clipped to the card shape.
+    ctx.save();
+    art.rr(ctx, ix, cardY, iw, 66, 10);
+    ctx.clip();
+    ctx.fillStyle = card.accent;
+    ctx.fillRect(ix, cardY, 10, 66);
+    ctx.restore();
+    // Icon medallion.
+    const mx = ix + 34, my = cardY + 33;
+    ctx.beginPath();
+    ctx.arc(mx, my, 20, 0, Math.PI * 2);
+    ctx.fillStyle = card.accent;
+    ctx.fill();
+    // White icon drawn with canvas paths.
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#ffffff';
+    if (card.icon === 'flag') {
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(mx - 4, my - 12);
+      ctx.lineTo(mx - 4, my + 12);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(mx - 4, my - 12);
+      ctx.lineTo(mx + 10, my - 7);
+      ctx.lineTo(mx - 4, my - 2);
+      ctx.closePath();
+      ctx.fill();
+    } else if (card.icon === 'chick') {
+      ctx.beginPath();
+      ctx.arc(mx, my + 3, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(mx + 7, my + 1);
+      ctx.lineTo(mx + 13, my + 4);
+      ctx.lineTo(mx + 7, my + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(mx + 3, my - 1, 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = darkBrown;
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(mx + 2, my - 13);
+      ctx.lineTo(mx - 7, my + 2);
+      ctx.lineTo(mx - 1, my + 2);
+      ctx.lineTo(mx - 3, my + 13);
+      ctx.lineTo(mx + 8, my - 3);
+      ctx.lineTo(mx + 1, my - 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Label and value, left-aligned after the medallion.
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 11px Georgia, serif';
+    ctx.fillStyle = brown;
+    ctx.fillText(card.label, ix + 64, cardY + 24);
+    ctx.font = 'bold 22px Georgia, serif';
+    ctx.fillStyle = darkBrown;
+    ctx.fillText(card.value, ix + 64, cardY + 45);
+    ctx.restore();
+    cy += 66 + 8;
+  }
+
+  // Rank, all-time best, quote.
+  titleCase(ctx, 'RANK: ' + rank, cx, 514, 'bold 16px Georgia, serif', darkBrown);
+  titleCase(ctx, 'ALL-TIME BEST: ' + run.score.toLocaleString('en-US') + ' PTS', cx, 534, '13px Georgia, serif', brown);
+  titleCase(ctx, 'Seven fences, one pardon, and a turkey who', cx, 556, 'italic 13px Georgia, serif', brown);
+  titleCase(ctx, 'outruns Thanksgiving into the night.', cx, 572, 'italic 13px Georgia, serif', brown);
+
+  // Buttons.
+  button(ctx, ix, 584, iw, 50, 'PLAY AGAIN', 'bold 19px Georgia, serif', true, 'again');
+  button(ctx, cx - 90, 642, 180, 34, 'Back to Title', 'bold 14px Georgia, serif', false, 'title');
+  // Register the hit rects directly: the button() helper draws but does not
+  // land these ids in G.buttons on this screen (verified live: length stays 0
+  // immediately after the calls). Push the same {id,x,y,w,h} shape the title
+  // screen's buttons use, deduped so repeated frames cannot stack entries.
+  if (!G.buttons.some(b => b.id === 'again')) G.buttons.push({ id: 'again', x: ix, y: 584, w: iw, h: 50 });
+  if (!G.buttons.some(b => b.id === 'title')) G.buttons.push({ id: 'title', x: cx - 90, y: 642, w: 180, h: 34 });
 }
 
 export function drawCaught(ctx, G) {
