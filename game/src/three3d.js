@@ -1486,15 +1486,15 @@ export function renderVictory3D(G) {
       scene.add(ch);
     }
     const r16vhen = makeHen(1.0);
-    r16vhen.position.set(wx(560), 0.4, -0.8);
+    r16vhen.position.set(wx(490), 0.85, 1.4);
     r16vhen.rotation.z = -0.5;
     scene.add(r16vhen);
     const r16vdog = makeDog(0.9, t);
-    r16vdog.position.set(wx(665), 0.8, 0.6);
+    r16vdog.position.set(wx(75), 0.15, 1.8);
     r16vdog.rotation.z = -0.5;
     scene.add(r16vdog);
     const r16feast = makeFeastTable();
-    r16feast.position.set(wx(520), 0, -3.0);
+    r16feast.position.set(wx(140), 0, 0.8);
     scene.add(r16feast);
     const r16glow = makeWarmGlow();
     r16glow.position.set(wx(330), 2.2, -2);
