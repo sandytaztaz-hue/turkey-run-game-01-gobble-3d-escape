@@ -37,11 +37,30 @@ export function drawTitle(ctx, G) {
   art.drawSky(ctx, leg, t, null);
   art.drawFarLayer(ctx, leg, 120, t);
   art.drawGround(ctx, leg, 120, t, false);
+  // R13: drawGround paints a fixed soft shadow at (300, GROUND_Y + 26) for
+  // the group's old position; the group moved down-left, so repaint that
+  // ellipse with the same ground gradient (clipped to the ellipse itself)
+  // or it would float ownerless in clear ground.
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(300, GROUND_Y + 26, 120, 10, 0, 0, Math.PI * 2); ctx.clip();
+  const gg = ctx.createLinearGradient(0, 470, 0, H);
+  gg.addColorStop(0, leg.ground);
+  gg.addColorStop(1, '#5f3a18');
+  ctx.fillStyle = gg;
+  ctx.fillRect(180, 612, 240, 20);
+  ctx.restore();
   // flock mid-chase across the title, in the clear side zones
-  const chaseX = 250;
-  art.drawTurkey(ctx, chaseX, GROUND_Y, 1.5, t, { runPhase: t * 14 });
-  art.drawHank(ctx, 95, GROUND_Y, 1.35, t, {});
-  art.drawBiscuit(ctx, 175, GROUND_Y, 1.1, t);
+  // R13: chase group moved down-left (ground 596 -> 666, Gobble 250 -> 205)
+  // so Gobble's whole head clears the save-slot panels (bottom edge 464)
+  // by >=20px, in open ground left of the START / Route Map buttons.
+  // Ground shadow follows Gobble's new feet.
+  const chaseX = 205;
+  const chaseGround = 666;
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.beginPath(); ctx.ellipse(chaseX, chaseGround + 26, 120, 10, 0, 0, Math.PI * 2); ctx.fill();
+  art.drawTurkey(ctx, chaseX, chaseGround, 1.5, t, { runPhase: t * 14 });
+  art.drawHank(ctx, 70, chaseGround, 1.35, t, {});
+  art.drawBiscuit(ctx, 140, chaseGround, 1.1, t);
   art.drawDaffodil(ctx, 1150, 430, 1.2, t);
   art.drawHenrietta(ctx, 1000, GROUND_Y, 1.1, t, true);
   art.drawChicken(ctx, 1180, 640, 1, t, 2);
