@@ -62,8 +62,8 @@ export function stageShot(name, G, ctx) {
     // two knives mid-flight through clear air, one quivering in the wall
     const k1 = spawnAhead(p, 'knife', 430);
     k1.y = 450; k1.vx = 0;
-    const k2 = spawnAhead(p, 'knife', 740);
-    k2.y = 320; k2.vx = 0;
+    const k2 = spawnAhead(p, 'knife', 820);
+    k2.y = 340; k2.vx = 0;
     spawnCornArc(p, 380, false);
     spawnPuddle(p, 1150, 130);
     p.rush = p.leg.rushes[1]; // OVEN'S LAST CALL
@@ -165,8 +165,8 @@ export function stageShot(name, G, ctx) {
     p.player.y = -91;
     const k1 = spawnAhead(p, 'knife', 430);
     k1.y = 450; k1.vx = 0;
-    const k2 = spawnAhead(p, 'knife', 740);
-    k2.y = 320; k2.vx = 0;
+    const k2 = spawnAhead(p, 'knife', 820);
+    k2.y = 340; k2.vx = 0;
     spawnCornArc(p, 380, false);
     spawnPuddle(p, 1150, 130);
     p.rush = p.leg.rushes[1]; // OVEN'S LAST CALL

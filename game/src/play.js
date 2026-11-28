@@ -4,6 +4,7 @@
 import { W, H, HUD_H, GROUND_Y, LEGS, FEATS } from './config.js';
 import * as art from './art.js';
 import { AudioBus } from './audio.js';
+import { renderPlay3D, blit3D } from './three3d.js';
 
 export function drawPlay(ctx, G, dt) {
   const p = G.play;
@@ -14,6 +15,13 @@ export function drawPlay(ctx, G, dt) {
   if (p.shake > 0) {
     ctx.translate((Math.sin(t * 47) * 4), (Math.cos(t * 39) * 3));
   }
+  // Real 3D world (Three.js) behind the 2D HUD and bubbles; if WebGL is
+  // unavailable the painted world below is the fallback.
+  const pl = p.player;
+  const hankX = p.player.x - 190 - (p.hankGap - 50) * 2.4;
+  const ok3d = renderPlay3D(G);
+  if (ok3d) blit3D(ctx);
+  if (!ok3d) {
   if (p.sanctuaryGolden) {
     // leg-7 Sanctuary Woods at golden hour: sun rays, hazy far trees,
     // warm path — the flock runs home in the light, no night overlay.
@@ -111,6 +119,12 @@ export function drawPlay(ctx, G, dt) {
   const gobbleScale = (leg.id === 3 && p.tableau) ? 1.5 : 1.15;
   art.drawTurkey(ctx, pl.x, gy, gobbleScale, t, { runPhase: pl.runPhase, sliding: pl.sliding });
   ctx.globalAlpha = 1;
+  } // end 2D-world fallback
+  else {
+    // 3D mode: the legacy scout draw is skipped, so compute Daffodil's
+    // flag here and draw her warning bubble over the 3D scene.
+    updateScoutFlag3D(ctx, p, t);
+  }
 
   // particles
   for (const pt of p.particles) {
@@ -193,6 +207,24 @@ export function drawPlay(ctx, G, dt) {
 
   ctx.restore();
   drawHUD(ctx, G);
+}
+
+function updateScoutFlag3D(ctx, p, t) {
+  // Daffodil flies ahead and flags the next hazard (same rule as the 2D draw).
+  const dx = p.player.x + 250 + Math.sin(t * 2) * 12;
+  const dy = GROUND_Y - 210 + Math.sin(t * 3) * 10;
+  let next = null;
+  let best = 1e9;
+  for (const hz of p.hazards) {
+    if (hz.x > p.player.x + 40 && hz.x - p.player.x < best) { best = hz.x - p.player.x; next = hz; }
+  }
+  if (next) {
+    const word = next.kind === 'knife' ? 'Knife ahead!' : next.kind === 'trap' ? 'Trap!' : next.kind === 'pumpkin' ? 'Pumpkin rolling!' : next.kind === 'apple' ? 'Apple falling!' : 'Flames ahead!';
+    if (p.rushBannerT <= 0) art.speech(ctx, word, dx + 40, dy - 56, false);
+    p.scoutFlag = { kind: next.kind, x: next.x, word };
+  } else {
+    p.scoutFlag = null;
+  }
 }
 
 function drawRushSign(ctx, name, x, y) {

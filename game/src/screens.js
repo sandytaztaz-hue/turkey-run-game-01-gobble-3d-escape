@@ -4,6 +4,7 @@
 import { W, H, GROUND_Y, LEGS, UPGRADES, REFITS, FEATS, TITLE } from './config.js';
 import * as art from './art.js';
 import { AudioBus } from './audio.js';
+import { renderTitle3D, renderVictory3D, blit3D } from './three3d.js';
 import { gradeFor, overallGrade } from './state.js';
 
 export function button(ctx, x, y, w, h, text, font, accent, id) {
@@ -34,6 +35,10 @@ function titleCase(ctx, text, x, y, font, fill) {
 export function drawTitle(ctx, G) {
   const t = G.time;
   const leg = LEGS[0];
+  // Real 3D farmyard behind the title panels; painted world is the fallback.
+  const ok3d = renderTitle3D(G);
+  if (ok3d) blit3D(ctx);
+  if (!ok3d) {
   art.drawSky(ctx, leg, t, null);
   art.drawFarLayer(ctx, leg, 120, t);
   art.drawGround(ctx, leg, 120, t, false);
@@ -72,6 +77,7 @@ export function drawTitle(ctx, G) {
   art.drawHenrietta(ctx, 1000, GROUND_Y, 1.1, t, true);
   art.drawChicken(ctx, 1180, 640, 1, t, 2);
   art.drawChicken(ctx, 1240, 620, 0.9, t, 5);
+  } // end 2D title-world fallback
   // title plaque
   ctx.fillStyle = 'rgba(24,14,6,0.82)';
   art.rr(ctx, 90, 66, W - 180, 128, 18);
@@ -420,6 +426,10 @@ export function drawReport(ctx, G) {
   const grade = overallGrade(run);
   const rank = grade === 'S' ? 'GRAND PARDONED LEGEND' : grade === 'A' ? 'MOONRISE HERO' : grade === 'B' ? 'BRAVE RUNNER' : grade === 'C' ? 'LUCKY BIRD' : 'GRAND PARDONED LEGEND';
   const totalDist = LEGS.reduce((s, l) => s + l.length, 0);
+  // Real 3D sanctuary behind the victory panel; painted world is the fallback.
+  const ok3d = renderVictory3D(G);
+  if (ok3d) blit3D(ctx);
+  if (!ok3d) {
   art.drawSanctuaryWoods(ctx, t);
   // Gobble BIG in the sanctuary clearing, chicks at his feet
   art.softShadow(ctx, 330, 648, 130, 13, 0.36);
@@ -430,6 +440,7 @@ export function drawReport(ctx, G) {
   art.drawChicken(ctx, 425, 678, 0.8, t, 5);
   // Hank foiled at the far left, hat in hand
   art.drawHank(ctx, 110, 656, 1.0, t, { lunge: -0.1 });
+  } // end 2D victory-world fallback
   art.speech(ctx, 'FOILED AGAIN!', 190, 470, true);
   art.speech(ctx, 'TURKEY SANCTUARY', 560, 462, true);
   // stat panel, right side — clear of every character (Gobble's beak ends ~x 460)
