@@ -55,11 +55,15 @@ export function drawTitle(ctx, G) {
   // least 20 px of clear ground sits between his beak and any panel.
   // Hank lunges behind him at the far left, Biscuit leaps ahead, a chick
   // waddles beside Gobble, pumpkins rest in the clear right ground.
-  // Ground shadow follows Gobble's new feet.
+  // R14 fix: Hank's anchor sits at x 57 (was 28) so his WHOLE body clears
+  // the left frame edge — his back arm is his leftmost body part (~31 px
+  // behind the anchor), leaving ~24 px of clear ground to the edge, while
+  // his reaching hand still stops ~10 px short of Gobble's flank, and his
+  // ground shadow stays in-frame too. Ground shadow follows Gobble's feet.
   const chaseX = 170;
   const chaseGround = 670;
   art.softShadow(ctx, chaseX, chaseGround + 4, 118, 12, 0.34);
-  art.drawHank(ctx, 28, chaseGround + 22, 0.85, t, {});
+  art.drawHank(ctx, 57, chaseGround + 22, 0.85, t, {});
   art.drawTurkey(ctx, chaseX, chaseGround, 1.8, t, { runPhase: t * 14 });
   art.drawBiscuit(ctx, 290, chaseGround, 0.95, t);
   art.drawChicken(ctx, 360, chaseGround + 22, 0.85, t, 2);
