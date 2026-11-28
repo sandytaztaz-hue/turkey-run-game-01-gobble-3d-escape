@@ -19,11 +19,25 @@ export function pill(ctx, text, cx, y, font, fg, bg, pad) {
   const p = pad == null ? 10 : pad;
   const w = tw + p * 2;
   const h = 30;
-  ctx.fillStyle = bg || 'rgba(20,12,6,0.88)';
+  // realistic depth: soft drop shadow, dark body, lit top edge
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  rr(ctx, cx - w / 2 + 2, y + 3, w, h, 15);
+  ctx.fill();
+  const pg = ctx.createLinearGradient(0, y, 0, y + h);
+  pg.addColorStop(0, 'rgba(255,220,150,0.22)');
+  pg.addColorStop(0.18, bg || 'rgba(20,12,6,0.88)');
+  pg.addColorStop(1, 'rgba(0,0,0,0.25)');
+  ctx.fillStyle = pg;
   rr(ctx, cx - w / 2, y, w, h, 15);
   ctx.fill();
   ctx.strokeStyle = 'rgba(255,214,140,0.55)';
   ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,240,200,0.65)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(cx - w / 2 + 14, y + 1.5);
+  ctx.lineTo(cx + w / 2 - 14, y + 1.5);
   ctx.stroke();
   ctx.fillStyle = fg || '#ffe9b0';
   ctx.textAlign = 'center';
@@ -50,7 +64,14 @@ export function speech(ctx, text, x, y, tailDown) {
   const w = tw + 24;
   const h = 34;
   const bx = Math.max(8, Math.min(W - w - 8, x - w / 2));
-  ctx.fillStyle = 'rgba(255,248,230,0.96)';
+  // soft drop shadow so the bubble floats above the scene
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  rr(ctx, bx + 2, y + 4, w, h, 16);
+  ctx.fill();
+  const sg = ctx.createLinearGradient(0, y, 0, y + h);
+  sg.addColorStop(0, '#fffdf4');
+  sg.addColorStop(1, '#f2e2bd');
+  ctx.fillStyle = sg;
   rr(ctx, bx, y, w, h, 16);
   ctx.fill();
   ctx.strokeStyle = '#7a4a22';
@@ -61,13 +82,185 @@ export function speech(ctx, text, x, y, tailDown) {
   ctx.lineTo(bx + w / 2, y + h + (tailDown ? 12 : -12));
   ctx.lineTo(bx + w / 2 + 8, y + h - 1);
   ctx.closePath();
-  ctx.fillStyle = 'rgba(255,248,230,0.96)';
+  ctx.fillStyle = '#f2e2bd';
   ctx.fill();
   ctx.fillStyle = '#4a2c12';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, bx + w / 2, y + h / 2 + 1);
   return { x: bx, y, w, h };
+}
+
+// ---- realistic light model (R14 "nyata") ----------------------------------
+// Every sprite gets the same treatment: a soft radial drop shadow on the
+// ground, a warm highlight on the lit side, a darker core shadow on the far
+// side, and a thin rim light on the top edge. Texture is fine layered
+// strokes (feather barbs, wood grain), never flat colour.
+export function softShadow(ctx, x, y, rx, ry, alpha) {
+  const g = ctx.createRadialGradient(x, y, 2, x, y, rx);
+  g.addColorStop(0, 'rgba(0,0,0,' + (alpha == null ? 0.32 : alpha) + ')');
+  g.addColorStop(0.7, 'rgba(0,0,0,0.16)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, ry / rx);
+  ctx.translate(-x, -y);
+  ctx.beginPath(); ctx.arc(x, y, rx, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+export function topLight(ctx, x, y, rx, ry, color) {
+  // warm highlight wash on the lit (upper-left) side of a body
+  const g = ctx.createRadialGradient(x - rx * 0.35, y - ry * 0.45, 2, x - rx * 0.35, y - ry * 0.45, rx * 1.1);
+  g.addColorStop(0, color || 'rgba(255,226,160,0.55)');
+  g.addColorStop(1, 'rgba(255,226,160,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+export function coreShade(ctx, x, y, rx, ry, color) {
+  // darker core shadow on the far (lower-right) side of a body
+  const g = ctx.createRadialGradient(x + rx * 0.4, y + ry * 0.45, 2, x + rx * 0.4, y + ry * 0.45, rx * 1.05);
+  g.addColorStop(0, color || 'rgba(40,16,4,0.42)');
+  g.addColorStop(1, 'rgba(40,16,4,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+export function rimLight(ctx, x, y, rx, ry, color) {
+  // thin warm rim along the top edge, clipped to the body ellipse
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.clip();
+  ctx.strokeStyle = color || 'rgba(255,240,200,0.85)';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(x, y, rx - 1.5, ry - 1.5, 0, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+  ctx.restore();
+}
+
+export function woodGrain(ctx, x, y, w, h, base, dark) {
+  // long grain strokes over a wooden surface
+  ctx.strokeStyle = dark || 'rgba(60,32,8,0.4)';
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < Math.floor(w / 34); i++) {
+    const gy = y + 6 + ((i * 37) % Math.max(8, h - 12));
+    ctx.beginPath();
+    ctx.moveTo(x + 4, gy);
+    ctx.bezierCurveTo(x + w * 0.3, gy + 3, x + w * 0.6, gy - 3, x + w - 4, gy + 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(255,220,150,0.14)';
+  ctx.fillRect(x, y, w, 3);
+}
+
+// Golden-hour sanctuary woods: sun rays through trees, hazy far rows,
+// warm path. Used by the leg-7 sanctuary shot and the victory screen.
+export function drawSanctuaryWoods(ctx, t) {
+  const sky = ctx.createLinearGradient(0, 0, 0, 460);
+  sky.addColorStop(0, '#ffb347');
+  sky.addColorStop(0.45, '#f78d2e');
+  sky.addColorStop(0.8, '#c96a3f');
+  sky.addColorStop(1, '#8a4a3a');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, 470);
+  // low golden sun with a wide halo
+  const sx = 1010, sy = 150;
+  const sg = ctx.createRadialGradient(sx, sy, 10, sx, sy, 260);
+  sg.addColorStop(0, 'rgba(255,246,200,0.95)');
+  sg.addColorStop(0.25, 'rgba(255,214,120,0.55)');
+  sg.addColorStop(1, 'rgba(255,214,120,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(sx - 260, sy - 260, 520, 520);
+  ctx.fillStyle = '#fff3c4';
+  ctx.beginPath(); ctx.arc(sx, sy, 52, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffe9a0';
+  ctx.beginPath(); ctx.arc(sx, sy, 44, 0, Math.PI * 2); ctx.fill();
+  // sun rays fanning down through the trees
+  ctx.save();
+  ctx.globalAlpha = 0.16;
+  ctx.fillStyle = '#ffe9a0';
+  for (let i = 0; i < 6; i++) {
+    const rx = 180 + i * 190;
+    ctx.beginPath();
+    ctx.moveTo(rx, 0);
+    ctx.lineTo(rx + 90, 0);
+    ctx.lineTo(rx + 260, 560);
+    ctx.lineTo(rx + 120, 560);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+  // far tree row, hazy and light (atmospheric depth)
+  for (let i = 0; i < 9; i++) {
+    const tx = 40 + i * 150;
+    ctx.fillStyle = 'rgba(190,90,40,0.55)';
+    ctx.beginPath(); ctx.arc(tx, 330, 62, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(tx - 42, 356, 40, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(tx + 44, 356, 40, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(120,60,25,0.5)';
+    ctx.fillRect(tx - 7, 360, 14, 90);
+  }
+  // near tree row, full autumn colour with shaded crowns
+  const cols = ['#c93d1e', '#e07b12', '#d9a012', '#b83a1a', '#e8912a'];
+  for (let i = 0; i < 6; i++) {
+    const tx = 90 + i * 230;
+    const c = cols[i % cols.length];
+    ctx.fillStyle = '#4a2c12';
+    ctx.fillRect(tx - 12, 380, 24, 130);
+    ctx.fillStyle = c;
+    ctx.beginPath(); ctx.arc(tx, 330, 92, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(tx - 62, 372, 56, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(tx + 64, 372, 56, 0, Math.PI * 2); ctx.fill();
+    topLight(ctx, tx, 340, 92, 80, 'rgba(255,226,160,0.4)');
+    coreShade(ctx, tx, 360, 92, 80, 'rgba(60,20,4,0.35)');
+    ctx.fillStyle = 'rgba(255,220,140,0.5)';
+    for (let k = 0; k < 5; k++) {
+      ctx.beginPath(); ctx.arc(tx - 60 + k * 30, 300 + (k % 3) * 26, 9, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // warm ground + sunlit path
+  const gg = ctx.createLinearGradient(0, 470, 0, H);
+  gg.addColorStop(0, '#a8762e');
+  gg.addColorStop(0.5, '#8a5a22');
+  gg.addColorStop(1, '#5f3a16');
+  ctx.fillStyle = gg;
+  ctx.fillRect(0, 470, W, H - 470);
+  ctx.fillStyle = 'rgba(255,220,140,0.35)';
+  ctx.beginPath(); ctx.ellipse(640, 560, 420, 60, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#c9a86a';
+  ctx.beginPath();
+  ctx.moveTo(480, 470); ctx.lineTo(800, 470); ctx.lineTo(980, 720); ctx.lineTo(300, 720);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(255,230,170,0.5)';
+  ctx.beginPath();
+  ctx.moveTo(560, 470); ctx.lineTo(720, 470); ctx.lineTo(830, 720); ctx.lineTo(450, 720);
+  ctx.closePath(); ctx.fill();
+  // fallen leaves drifting in the light
+  ctx.fillStyle = 'rgba(230,140,40,0.8)';
+  for (let i = 0; i < 14; i++) {
+    const lx = ((i * 173 + t * 12) % (W + 60)) - 30;
+    const ly = 480 + ((i * 97) % 210) + Math.sin(t + i) * 6;
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(i * 0.7 + t * 0.2);
+    ctx.beginPath(); ctx.ellipse(0, 0, 7, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // wooden sign: TURKEY SANCTUARY
+  ctx.fillStyle = '#5a3a1a';
+  ctx.fillRect(1068, 470, 12, 90);
+  ctx.fillStyle = '#8a5a2a';
+  rr(ctx, 990, 430, 170, 44, 8);
+  ctx.fill();
+  ctx.strokeStyle = '#ffd94a';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#ffe9b0';
+  ctx.font = 'bold 15px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('TURKEY SANCTUARY', 1075, 453);
+  ctx.textAlign = 'left';
 }
 
 // ---- sky, sun/moon, far layers ------------------------------------------
@@ -262,11 +455,13 @@ export function drawTurkey(ctx, x, y, s, t, opts) {
   const run = opts.runPhase == null ? t * 14 : opts.runPhase;
   const lean = opts.sliding ? 0.5 : 0.28;
   const bodyY = y - 46 * s - (opts.sliding ? -14 * s : Math.abs(Math.sin(run)) * 4 * s);
+  // soft radial drop shadow on the ground beneath Gobble
+  softShadow(ctx, x, y + 4, 62 * s, 12 * s, 0.34);
   ctx.save();
   ctx.translate(x, bodyY);
   ctx.rotate(lean);
   ctx.scale(s, s);
-  // streaming tail feathers
+  // streaming tail feathers, layered with barb strokes
   ctx.strokeStyle = '#7a3b12';
   ctx.lineWidth = 7;
   for (let i = 0; i < 5; i++) {
@@ -283,21 +478,52 @@ export function drawTurkey(ctx, x, y, s, t, opts) {
     ctx.ellipse(-52 - 6 * Math.cos(a), -16 - 10 * Math.sin(a), 9, 5, a, 0, Math.PI * 2);
     ctx.fill();
   }
-  // body
+  // fine feather barbs on the tail tips
+  ctx.strokeStyle = 'rgba(255,220,160,0.55)';
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 5; i++) {
+    const a = -0.5 + i * 0.22;
+    const tx = -52 - 6 * Math.cos(a);
+    const ty = -16 - 10 * Math.sin(a);
+    ctx.beginPath(); ctx.moveTo(tx - 5, ty + 2); ctx.lineTo(tx + 5, ty - 3); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(tx - 5, ty + 4); ctx.lineTo(tx + 5, ty - 1); ctx.stroke();
+  }
+  // body: rounded, shaded like a real bird — highlight top-left,
+  // dark core shadow bottom-right, warm rim on the top edge
   const bg = ctx.createLinearGradient(-30, -30, 30, 30);
-  bg.addColorStop(0, '#a8622a');
-  bg.addColorStop(1, '#6e3a14');
+  bg.addColorStop(0, '#c07a35');
+  bg.addColorStop(0.45, '#a8622a');
+  bg.addColorStop(1, '#5e3010');
   ctx.fillStyle = bg;
   ctx.beginPath(); ctx.ellipse(0, 0, 34, 26, -0.15, 0, Math.PI * 2); ctx.fill();
-  // wing tucked, mid-flap
+  topLight(ctx, 0, 0, 34, 26);
+  coreShade(ctx, 0, 0, 34, 26);
+  rimLight(ctx, 0, 0, 34, 26);
+  // breast feather scallops
+  ctx.strokeStyle = 'rgba(60,28,6,0.35)';
+  ctx.lineWidth = 1.6;
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      ctx.beginPath();
+      ctx.arc(-14 + c * 13, -2 + r * 9, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    }
+  }
+  // wing tucked, mid-flap — shaded with a lit top edge and barb strokes
   const flap = Math.sin(run * 1.6) * 10;
-  ctx.fillStyle = '#7a4416';
+  const wg = ctx.createLinearGradient(-26, -16, 18, 8);
+  wg.addColorStop(0, '#9a5a20');
+  wg.addColorStop(1, '#5e3010');
+  ctx.fillStyle = wg;
   ctx.beginPath();
   ctx.ellipse(-4, -4 + flap * 0.4, 22, 12, -0.5 + flap * 0.02, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#c98a3a';
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(-18, -2); ctx.lineTo(8, -10 + flap * 0.4); ctx.stroke();
+  ctx.strokeStyle = 'rgba(60,28,6,0.4)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.moveTo(-14, 2); ctx.lineTo(6, -6 + flap * 0.4); ctx.stroke();
   // neck + head
   ctx.strokeStyle = '#a8622a';
   ctx.lineWidth = 12;
@@ -349,6 +575,7 @@ export function drawHank(ctx, x, y, s, t, opts) {
   // motion lines. y is ground line.
   opts = opts || {};
   const lunge = opts.lunge == null ? Math.sin(t * 3) * 0.15 : opts.lunge;
+  softShadow(ctx, x, y + 4, 52 * s, 10 * s, 0.34);
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
@@ -367,11 +594,20 @@ export function drawHank(ctx, x, y, s, t, opts) {
   ctx.lineWidth = 9;
   ctx.beginPath(); ctx.moveTo(-4, -46); ctx.lineTo(-22, 0); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(4, -46); ctx.lineTo(20, -2); ctx.stroke();
-  // body: overalls + shirt
-  ctx.fillStyle = '#4a6a9e';
+  // body: overalls + shirt, shaded with a lit top edge
+  const og = ctx.createLinearGradient(-22, -92, 22, -40);
+  og.addColorStop(0, '#6a8ab8');
+  og.addColorStop(1, '#33507a');
+  ctx.fillStyle = og;
   ctx.beginPath(); ctx.ellipse(0, -66, 22, 26, 0.1, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#c94f38';
+  topLight(ctx, 0, -66, 22, 26, 'rgba(255,226,160,0.35)');
+  rimLight(ctx, 0, -66, 22, 26);
+  const sg2 = ctx.createLinearGradient(-24, -100, 24, -68);
+  sg2.addColorStop(0, '#e06a4a');
+  sg2.addColorStop(1, '#a83a24');
+  ctx.fillStyle = sg2;
   ctx.beginPath(); ctx.ellipse(0, -84, 24, 16, 0.1, 0, Math.PI * 2); ctx.fill();
+  topLight(ctx, 0, -84, 24, 16, 'rgba(255,226,160,0.35)');
   // reaching arm forward
   ctx.strokeStyle = '#c94f38';
   ctx.lineWidth = 10;
@@ -402,12 +638,18 @@ export function drawHank(ctx, x, y, s, t, opts) {
 
 export function drawBiscuit(ctx, x, y, s, t) {
   // Biscuit the dog LEAPING mid-air, ears back, tongue out.
+  softShadow(ctx, x, y + 34 * s, 44 * s, 9 * s, 0.3);
   ctx.save();
   ctx.translate(x, y - 30 * s);
   ctx.scale(s, s);
   ctx.rotate(-0.25);
-  ctx.fillStyle = '#c98a4a';
+  const dg = ctx.createLinearGradient(-30, -14, 30, 14);
+  dg.addColorStop(0, '#e8a862');
+  dg.addColorStop(1, '#9a6428');
+  ctx.fillStyle = dg;
   ctx.beginPath(); ctx.ellipse(0, 0, 30, 14, 0, 0, Math.PI * 2); ctx.fill();
+  topLight(ctx, 0, 0, 30, 14);
+  rimLight(ctx, 0, 0, 30, 14);
   ctx.beginPath(); ctx.ellipse(30, -12, 12, 10, 0.4, 0, Math.PI * 2); ctx.fill();
   // ears streaming back
   ctx.fillStyle = '#8a5a2a';
@@ -455,14 +697,25 @@ export function drawDaffodil(ctx, x, y, s, t) {
 
 export function drawMarge(ctx, x, y, s, t, throwing) {
   // Cook Marge STIRRING with steam, or THROWING a pie mid-air.
+  softShadow(ctx, x, y + 4, 46 * s, 10 * s, 0.34);
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
-  // dress + apron
-  ctx.fillStyle = '#7a4a7e';
+  // dress + apron, shaded with a lit shoulder and a warm rim
+  const dg = ctx.createLinearGradient(-30, -78, 30, 0);
+  dg.addColorStop(0, '#9a5a9e');
+  dg.addColorStop(1, '#5e3262');
+  ctx.fillStyle = dg;
   ctx.beginPath(); ctx.moveTo(-22, 0); ctx.quadraticCurveTo(-30, -70, -12, -78); ctx.lineTo(12, -78); ctx.quadraticCurveTo(30, -70, 22, 0); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#f2ead8';
+  topLight(ctx, 0, -44, 26, 40, 'rgba(255,226,160,0.3)');
+  const ag = ctx.createLinearGradient(-18, -76, 18, -20);
+  ag.addColorStop(0, '#fff8ea');
+  ag.addColorStop(1, '#d9cba8');
+  ctx.fillStyle = ag;
   ctx.beginPath(); ctx.moveTo(-14, -76); ctx.lineTo(14, -76); ctx.lineTo(18, -20); ctx.lineTo(-18, -20); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,240,200,0.7)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(-12, -74); ctx.lineTo(12, -74); ctx.stroke();
   // head + bun + cap
   ctx.fillStyle = '#e8b98a';
   ctx.beginPath(); ctx.arc(0, -92, 14, 0, Math.PI * 2); ctx.fill();
@@ -608,11 +861,14 @@ export function drawBramble(ctx, x, y, s, t) {
 export function drawChicken(ctx, x, y, s, t, seed) {
   // A chicken SCATTERING wings-up with feathers in the air.
   const fl = Math.sin(t * 14 + seed) * 0.8;
+  softShadow(ctx, x, y + 2, 18 * s, 4 * s, 0.3);
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
   ctx.fillStyle = '#f2ead8';
   ctx.beginPath(); ctx.ellipse(0, -12, 12, 10, 0, 0, Math.PI * 2); ctx.fill();
+  topLight(ctx, 0, -12, 12, 10, 'rgba(255,255,255,0.5)');
+  coreShade(ctx, 0, -12, 12, 10, 'rgba(90,60,30,0.3)');
   ctx.beginPath(); ctx.arc(9, -22, 6, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#d43d2a';
   ctx.beginPath(); ctx.ellipse(9, -27, 3.5, 3, 0, 0, Math.PI * 2); ctx.fill();
@@ -649,6 +905,9 @@ export function drawCorn(ctx, x, y, s, gold, t) {
   ctx.fillStyle = gold ? '#ffd94a' : '#f2b63a';
   ctx.beginPath(); ctx.ellipse(0, 0, 9, 15, 0, 0, Math.PI * 2); ctx.fill();
   ctx.shadowBlur = 0;
+  // glossy kernel highlight on the lit side
+  ctx.fillStyle = 'rgba(255,240,190,0.75)';
+  ctx.beginPath(); ctx.ellipse(-3, -6, 3, 7, -0.3, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = gold ? '#c98a10' : '#c98a1a';
   for (let r = -1; r <= 1; r++) {
     for (let c = 0; c < 3; c++) {
@@ -699,6 +958,12 @@ export function drawPumpkin(ctx, x, y, s, angle) {
   for (let i = -2; i <= 2; i++) {
     ctx.beginPath(); ctx.ellipse(i * 8, 0, 6, 20, 0, 0, Math.PI); ctx.stroke();
   }
+  // glossy highlight + rim so the skin reads as real rind
+  ctx.fillStyle = 'rgba(255,220,160,0.55)';
+  ctx.beginPath(); ctx.ellipse(-9, -9, 8, 5, -0.6, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,240,200,0.6)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.ellipse(0, 0, 25, 21, 0, Math.PI * 1.15, Math.PI * 1.8); ctx.stroke();
   ctx.strokeStyle = '#4a7a2a';
   ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(0, -20); ctx.quadraticCurveTo(4, -28, 10, -28); ctx.stroke();
@@ -739,12 +1004,37 @@ export function drawFlag(ctx, x, y, s, t) {
 
 export function drawOven(ctx, x, y, s, flaring, t) {
   // A barn oven, flaring with flames and sparks when the rush is on.
+  softShadow(ctx, x, y + 4, 82 * s, 12 * s, 0.4);
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
-  ctx.fillStyle = '#4a4a4a';
+  // brushed steel body: vertical gradient, grain streaks, bright glint
+  const steel = ctx.createLinearGradient(-70, 0, 70, 0);
+  steel.addColorStop(0, '#3a3a3a');
+  steel.addColorStop(0.35, '#8a8f96');
+  steel.addColorStop(0.5, '#c9ced4');
+  steel.addColorStop(0.65, '#7a7f86');
+  steel.addColorStop(1, '#2e2e2e');
+  ctx.fillStyle = steel;
   rr(ctx, -70, -150, 140, 150, 10);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(255,240,200,0.5)';
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 8; i++) {
+    const gx = -60 + i * 17;
+    ctx.beginPath(); ctx.moveTo(gx, -146); ctx.lineTo(gx, -8); ctx.stroke();
+  }
+  // bright glint line down the steel
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.fillRect(-34, -148, 5, 146);
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fillRect(-26, -148, 3, 146);
+  // warm glow wash spilling onto the floor in front of the oven
+  const wash = ctx.createRadialGradient(0, 4, 4, 0, 4, 120);
+  wash.addColorStop(0, 'rgba(255,170,60,0.28)');
+  wash.addColorStop(1, 'rgba(255,170,60,0)');
+  ctx.fillStyle = wash;
+  ctx.beginPath(); ctx.ellipse(0, 6, 120, 22, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#2a2a2a';
   rr(ctx, -56, -120, 112, 70, 8);
   ctx.fill();
@@ -786,8 +1076,16 @@ export function drawOven(ctx, x, y, s, flaring, t) {
     }
     ctx.globalAlpha = 1;
   } else {
-    ctx.fillStyle = '#1a1a1a';
+    // cooling oven: embers glowing inside the dark mouth
+    const eg = ctx.createRadialGradient(0, -85, 2, 0, -85, 42);
+    eg.addColorStop(0, 'rgba(255,140,40,0.85)');
+    eg.addColorStop(0.6, 'rgba(160,50,10,0.7)');
+    eg.addColorStop(1, 'rgba(26,26,26,0.9)');
+    ctx.fillStyle = eg;
     ctx.beginPath(); ctx.ellipse(0, -85, 40, 22, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffd94a';
+    ctx.beginPath(); ctx.ellipse(-12, -78, 8, 3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(10, -90, 6, 2.5, 0, 0, Math.PI * 2); ctx.fill();
   }
   ctx.fillStyle = '#8a8a8a';
   ctx.fillRect(-70, -150, 140, 10);

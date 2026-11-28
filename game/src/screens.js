@@ -50,17 +50,20 @@ export function drawTitle(ctx, G) {
   ctx.fillRect(180, 612, 240, 20);
   ctx.restore();
   // flock mid-chase across the title, in the clear side zones
-  // R13: chase group moved down-left (ground 596 -> 666, Gobble 250 -> 205)
-  // so Gobble's whole head clears the save-slot panels (bottom edge 464)
-  // by >=20px, in open ground left of the START / Route Map buttons.
+  // R14: Gobble is BIG in the foreground (scale 1.8, x 170, ground 670),
+  // head well left of the save-slot panels (slot 1 starts x 300) so at
+  // least 20 px of clear ground sits between his beak and any panel.
+  // Hank lunges behind him at the far left, Biscuit leaps ahead, a chick
+  // waddles beside Gobble, pumpkins rest in the clear right ground.
   // Ground shadow follows Gobble's new feet.
-  const chaseX = 205;
-  const chaseGround = 666;
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  ctx.beginPath(); ctx.ellipse(chaseX, chaseGround + 26, 120, 10, 0, 0, Math.PI * 2); ctx.fill();
-  art.drawTurkey(ctx, chaseX, chaseGround, 1.5, t, { runPhase: t * 14 });
-  art.drawHank(ctx, 70, chaseGround, 1.35, t, {});
-  art.drawBiscuit(ctx, 140, chaseGround, 1.1, t);
+  const chaseX = 170;
+  const chaseGround = 670;
+  art.softShadow(ctx, chaseX, chaseGround + 4, 118, 12, 0.34);
+  art.drawHank(ctx, 28, chaseGround + 22, 0.85, t, {});
+  art.drawTurkey(ctx, chaseX, chaseGround, 1.8, t, { runPhase: t * 14 });
+  art.drawBiscuit(ctx, 290, chaseGround, 0.95, t);
+  art.drawChicken(ctx, 360, chaseGround + 22, 0.85, t, 2);
+  art.drawPumpkin(ctx, 1080, chaseGround + 18, 0.9, -0.15);
   art.drawDaffodil(ctx, 1150, 430, 1.2, t);
   art.drawHenrietta(ctx, 1000, GROUND_Y, 1.1, t, true);
   art.drawChicken(ctx, 1180, 640, 1, t, 2);
@@ -403,90 +406,77 @@ export function drawLegResult(ctx, G) {
 }
 
 export function drawReport(ctx, G) {
+  // VICTORY — "ESCAPED DINNER!": Gobble BIG centre-left with his chicks in
+  // the golden-hour sanctuary, Hank foiled at the far left, and a stat
+  // panel on the right with 4 cards, the rank title, the all-time best,
+  // and a big PLAY AGAIN / RESTART button. Reached by finishing leg 7
+  // and by the ?shot=victory staging hook.
   const run = G.run;
   const t = G.time;
   const grade = overallGrade(run);
-  ctx.fillStyle = '#141a38';
-  ctx.fillRect(0, 0, W, H);
-  art.drawFireflies(ctx, t, 30);
-  // moon
-  ctx.fillStyle = '#eef1ff';
-  ctx.beginPath(); ctx.arc(1050, 110, 60, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#d5dcf2';
-  ctx.beginPath(); ctx.arc(1030, 95, 12, 0, Math.PI * 2); ctx.fill();
-  art.drawTurkey(ctx, 180, 640, 1.5, t, { runPhase: t * 8 });
-  art.drawHenrietta(ctx, 1100, 640, 1.1, t, true);
-  art.drawGus(ctx, 980, 660, 0.9, t);
-  titleCase(ctx, 'THE ESCAPE REPORT', 640, 70, 'bold 40px Georgia, serif', '#ffd94a');
-  titleCase(ctx, 'Gobble outran Thanksgiving — all seven fences, one long day into the night.', 640, 108, 'italic 17px Georgia, serif', '#ffe9b0');
-  // big grade
-  ctx.fillStyle = 'rgba(24,14,6,0.9)';
-  art.rr(ctx, 540, 140, 200, 130, 16);
+  const rank = grade === 'S' ? 'GRAND PARDONED LEGEND' : grade === 'A' ? 'MOONRISE HERO' : grade === 'B' ? 'BRAVE RUNNER' : grade === 'C' ? 'LUCKY BIRD' : 'GRAND PARDONED LEGEND';
+  const totalDist = LEGS.reduce((s, l) => s + l.length, 0);
+  art.drawSanctuaryWoods(ctx, t);
+  // Gobble BIG in the sanctuary clearing, chicks at his feet
+  art.softShadow(ctx, 330, 648, 130, 13, 0.36);
+  art.drawTurkey(ctx, 330, 644, 1.9, t, { runPhase: t * 6 });
+  art.drawChicken(ctx, 235, 668, 0.9, t, 3);
+  art.drawChicken(ctx, 300, 676, 0.85, t, 7);
+  art.drawChicken(ctx, 365, 672, 0.9, t, 11);
+  art.drawChicken(ctx, 425, 678, 0.8, t, 5);
+  // Hank foiled at the far left, hat in hand
+  art.drawHank(ctx, 110, 656, 1.0, t, { lunge: -0.1 });
+  art.speech(ctx, 'FOILED AGAIN!', 190, 470, true);
+  art.speech(ctx, 'TURKEY SANCTUARY', 560, 462, true);
+  // stat panel, right side — clear of every character (Gobble's beak ends ~x 460)
+  const px = 700, py = 56, pw = 540, ph = 608;
+  ctx.fillStyle = 'rgba(20,12,6,0.55)';
+  art.rr(ctx, px + 6, py + 8, pw, ph, 20);
   ctx.fill();
-  ctx.strokeStyle = '#ffd94a';
+  ctx.fillStyle = 'rgba(255,250,238,0.97)';
+  art.rr(ctx, px, py, pw, ph, 20);
+  ctx.fill();
+  ctx.strokeStyle = '#7a4a22';
   ctx.lineWidth = 3;
   ctx.stroke();
-  titleCase(ctx, grade, 640, 200, 'bold 70px Georgia, serif', grade === 'S' ? '#ffd94a' : '#ffe9b0');
-  titleCase(ctx, 'FINAL GRADE', 640, 248, 'bold 14px Georgia, serif', '#ffe9b0');
-  if (grade === 'S') {
-    ctx.save();
-    ctx.translate(900, 200);
-    ctx.rotate(-0.18);
-    ctx.strokeStyle = '#ffd94a';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(-110, -28, 220, 56);
-    titleCase(ctx, '★ GOLDEN ESCAPE ★', 0, 0, 'bold 22px Georgia, serif', '#ffd94a');
-    ctx.restore();
-  }
-  // full chart
-  ctx.fillStyle = 'rgba(24,14,6,0.85)';
-  art.rr(ctx, 120, 300, 640, 170, 14);
-  ctx.fill();
-  titleCase(ctx, 'SCORE BY LEG', 440, 322, 'bold 16px Georgia, serif', '#ffd94a');
-  const max = Math.max(1000, ...run.legResults.map((x) => x.score));
-  for (let i = 0; i < 7; i++) {
-    const bx = 150 + i * 88;
-    const res = run.legResults[i];
-    const hgt = res ? (res.score / max) * 90 : 0;
-    ctx.fillStyle = res ? '#ffd94a' : 'rgba(255,255,255,0.15)';
-    ctx.fillRect(bx, 440 - hgt, 44, hgt);
-    ctx.fillStyle = '#ffe9b0';
-    ctx.font = '12px Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(LEGS[i].short, bx + 22, 456);
-    ctx.textAlign = 'left';
-  }
-  // feats: all twelve, earned ones lit
-  ctx.fillStyle = 'rgba(24,14,6,0.85)';
-  art.rr(ctx, 790, 300, 370, 170, 14);
-  ctx.fill();
-  titleCase(ctx, 'FEATS — ' + Object.keys(run.feats).length + ' / 12', 975, 322, 'bold 16px Georgia, serif', '#ffd94a');
-  for (let i = 0; i < 12; i++) {
-    const f = FEATS[i];
-    const col = i % 2;
-    const row = Math.floor(i / 2);
-    const fx = 806 + col * 182;
-    const fy = 344 + row * 22;
-    ctx.fillStyle = run.feats[f.id] ? '#ffd94a' : 'rgba(255,255,255,0.35)';
-    ctx.font = '13px Georgia, serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText((run.feats[f.id] ? '★ ' : '☆ ') + f.name, fx, fy);
-  }
-  ctx.textBaseline = 'alphabetic';
-  // totals + Auntie Maple verdict
-  const mins = Math.floor(run.playSeconds / 60);
-  const secs = Math.floor(run.playSeconds % 60);
-  titleCase(ctx, 'Best streak x' + run.bestCombo + '   •   Corn ' + run.totalCorn + '   •   Time ' + mins + ':' + String(secs).padStart(2, '0') + '   •   Score ' + run.score.toLocaleString('en-US'), 640, 500, '16px Georgia, serif', '#ffe9b0');
-  ctx.fillStyle = 'rgba(24,14,6,0.9)';
-  art.rr(ctx, 240, 520, 800, 56, 14);
+  // header pill
+  ctx.fillStyle = '#2e7a3a';
+  art.rr(ctx, px + 24, py + 20, pw - 48, 56, 14);
   ctx.fill();
   ctx.strokeStyle = '#ffd94a';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
-  titleCase(ctx, 'Auntie Maple says: that bird earned its dinner', 640, 549, 'italic bold 19px Georgia, serif', '#ffe9b0');
-  G.buttons.push(button(ctx, 440, 600, 400, 56, '↻  RUN IT AGAIN', 'bold 20px Georgia, serif', true, 'again'));
-  G.buttons.push(button(ctx, 440, 668, 400, 40, 'Back to Title', 'bold 15px Georgia, serif', false, 'title'));
+  titleCase(ctx, 'ESCAPED DINNER!', px + pw / 2, py + 49, 'bold 34px Georgia, serif', '#fff6d8');
+  titleCase(ctx, 'Gobble outsmarted Hank, Marge & the ovens!', px + pw / 2, py + 100, 'italic 16px Georgia, serif', '#5a3a1a');
+  // 4 stat cards, 2 x 2
+  const cards = [
+    ['FINAL SCORE', run.score.toLocaleString('en-US')],
+    ['DISTANCE', totalDist.toLocaleString('en-US') + 'm / ' + totalDist.toLocaleString('en-US') + 'm'],
+    ['POULTS SAVED', (run.poultsSaved || 0) + ' Chicks'],
+    ['CLOSE CALLS', (run.closeCalls || 0) + ' Dodges'],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const cx = px + 24 + col * 256;
+    const cy = py + 126 + row * 104;
+    ctx.fillStyle = '#f2e2bd';
+    art.rr(ctx, cx, cy, 240, 88, 12);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(122,74,34,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    titleCase(ctx, cards[i][0], cx + 120, cy + 22, 'bold 13px Georgia, serif', '#8a5a2a');
+    titleCase(ctx, cards[i][1], cx + 120, cy + 56, 'bold 26px Georgia, serif', '#4a2c12');
+  }
+  // rank + all-time best
+  titleCase(ctx, 'RANK: ' + rank, px + pw / 2, py + 372, 'bold 19px Georgia, serif', '#4a2c12');
+  titleCase(ctx, 'ALL-TIME BEST: ' + run.score.toLocaleString('en-US') + ' PTS', px + pw / 2, py + 402, '15px Georgia, serif', '#8a5a2a');
+  titleCase(ctx, 'Seven fences, one pardon, and a turkey who', px + pw / 2, py + 432, 'italic 15px Georgia, serif', '#5a3a1a');
+  titleCase(ctx, 'outruns Thanksgiving into the night.', px + pw / 2, py + 454, 'italic 15px Georgia, serif', '#5a3a1a');
+  // big PLAY AGAIN button + back to title
+  G.buttons.push(button(ctx, px + 70, py + 482, pw - 140, 58, 'PLAY AGAIN / RESTART', 'bold 22px Georgia, serif', true, 'again'));
+  G.buttons.push(button(ctx, px + 140, py + 552, pw - 280, 40, 'Back to Title', 'bold 15px Georgia, serif', false, 'title'));
 }
 
 export function drawCaught(ctx, G) {

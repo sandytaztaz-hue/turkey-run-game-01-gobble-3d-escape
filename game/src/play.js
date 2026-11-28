@@ -14,13 +14,19 @@ export function drawPlay(ctx, G, dt) {
   if (p.shake > 0) {
     ctx.translate((Math.sin(t * 47) * 4), (Math.cos(t * 39) * 3));
   }
-  art.drawSky(ctx, leg, t + p.dist * 0.002, p.rng);
-  art.drawFarLayer(ctx, leg, p.dist, t);
-  art.drawGround(ctx, leg, p.dist, t, leg.time === 'night');
-  if (leg.id === 5) art.drawCreek(ctx, p.dist, t, 1050);
-  if (leg.time === 'night') art.drawFireflies(ctx, t, leg.id === 5 ? 26 : 14);
+  if (p.sanctuaryGolden) {
+    // leg-7 Sanctuary Woods at golden hour: sun rays, hazy far trees,
+    // warm path — the flock runs home in the light, no night overlay.
+    art.drawSanctuaryWoods(ctx, t);
+  } else {
+    art.drawSky(ctx, leg, t + p.dist * 0.002, p.rng);
+    art.drawFarLayer(ctx, leg, p.dist, t);
+    art.drawGround(ctx, leg, p.dist, t, leg.time === 'night');
+    if (leg.id === 5) art.drawCreek(ctx, p.dist, t, 1050);
+    if (leg.time === 'night') art.drawFireflies(ctx, t, leg.id === 5 ? 26 : 14);
+  }
 
-  const night = leg.time === 'night';
+  const night = leg.time === 'night' && !p.sanctuaryGolden;
   // night darkness overlay with a lantern glow around Gobble
   if (night) {
     ctx.fillStyle = 'rgba(8,10,30,0.28)';
@@ -137,7 +143,7 @@ export function drawPlay(ctx, G, dt) {
   // rush banner on a wooden sign in the field (never over the HUD); in the
   // barn it hangs in clear wall space above the table
   if (p.rushBannerT > 0 && p.rush) {
-    drawRushSign(ctx, p.rush.name, 640, leg.id === 3 ? 210 : 470);
+    drawRushSign(ctx, p.rush.name, p.bannerX || 640, p.bannerY || (leg.id === 3 ? 210 : 470));
   }
 
   // callout bubbles from characters
@@ -153,6 +159,11 @@ export function drawPlay(ctx, G, dt) {
   }
   if (p.slideCalloutT > 0) {
     art.pill(ctx, 'GRAVY SLIDE!', pl.x + 60, GROUND_Y - 170, 'bold 20px Georgia, serif', '#ffe9b0', 'rgba(110,68,32,0.92)');
+  }
+  // staged second bubble (e.g. NARROW ESCAPE! in the kitchen shot) — kept
+  // clear of Gobble and of the first callout by the stager's coordinates
+  if (p.extraBubble) {
+    art.speech(ctx, p.extraBubble.text, p.extraBubble.x, p.extraBubble.y, true);
   }
   if (p.comboLostT > 0 && Math.floor(t * 8) % 2 === 0) {
     art.pill(ctx, 'COMBO LOST', 640, 120, 'bold 18px Georgia, serif', '#ffb0a0', 'rgba(80,10,10,0.9)');
@@ -178,7 +189,7 @@ export function drawPlay(ctx, G, dt) {
   ctx.fillRect(90, H - 26, W - 180, 10);
   ctx.fillStyle = '#ffd94a';
   ctx.fillRect(90, H - 26, (W - 180) * prog, 10);
-  art.label(ctx, leg.name + '  •  ' + Math.round(p.dist) + 'm / ' + leg.length + 'm', 640, H - 44, '13px Georgia, serif', '#ffe9b0');
+  art.label(ctx, leg.name + '  •  ' + Math.round(p.dist) + 'm / ' + leg.length + 'm', 640, H - 44, '13px Georgia, serif', '#ffe9b0', 'rgba(10,6,2,0.95)');
 
   ctx.restore();
   drawHUD(ctx, G);
@@ -260,9 +271,12 @@ function drawBarnInterior(ctx, p, t) {
   // The Old Barn: ovens flaring, shelves full of jars and pies, wall band
   // filled with hanging herbs, rope coil, pitchfork, wreath, second window.
   const flaring = p.rush && p.rush.name === "OVEN'S LAST CALL";
-  // back wall
+  // back wall: warm wood planks with visible grain, not flat brown
   ctx.fillStyle = '#6e4520';
   ctx.fillRect(0, 150, W, 330);
+  art.woodGrain(ctx, 0, 150, W, 330, '#6e4520', 'rgba(50,26,8,0.45)');
+  ctx.fillStyle = 'rgba(255,200,120,0.10)';
+  ctx.fillRect(0, 150, W, 26);
   ctx.fillStyle = 'rgba(0,0,0,0.12)';
   for (let x = 0; x < W; x += 90) ctx.fillRect(x, 150, 4, 330);
   // wall band filled: hanging herbs, rope coil, pitchfork, wreath, window
@@ -428,6 +442,35 @@ function drawBarnInterior(ctx, p, t) {
   art.drawChicken(ctx, 430, GROUND_Y, 1.8, t, 1);
   art.drawChicken(ctx, 760, 505, 1.7, t, 4);
   art.drawChicken(ctx, 1120, GROUND_Y, 1.8, t, 7);
+  // kitchen floor: checkered tile with grout lines and a warm oven-glow
+  // reflection, like a real roasting kitchen (the ground gradient is under it)
+  const tile = 64;
+  for (let ty = 596; ty < H; ty += tile) {
+    for (let tx = 0; tx < W; tx += tile) {
+      const even = ((tx / tile) + (ty / tile)) % 2 === 0;
+      ctx.fillStyle = even ? 'rgba(240,222,190,0.92)' : 'rgba(196,150,110,0.92)';
+      ctx.fillRect(tx, ty, tile, tile);
+    }
+  }
+  ctx.strokeStyle = 'rgba(120,80,40,0.55)';
+  ctx.lineWidth = 2;
+  for (let tx = 0; tx <= W; tx += tile) {
+    ctx.beginPath(); ctx.moveTo(tx, 596); ctx.lineTo(tx, H); ctx.stroke();
+  }
+  for (let ty = 596; ty <= H; ty += tile) {
+    ctx.beginPath(); ctx.moveTo(0, ty); ctx.lineTo(W, ty); ctx.stroke();
+  }
+  // oven glow washing across the tiles near both ovens
+  const glowL = ctx.createRadialGradient(100, 640, 10, 100, 640, 260);
+  glowL.addColorStop(0, 'rgba(255,170,60,0.30)');
+  glowL.addColorStop(1, 'rgba(255,170,60,0)');
+  ctx.fillStyle = glowL;
+  ctx.fillRect(0, 596, 360, 124);
+  const glowR = ctx.createRadialGradient(1180, 640, 10, 1180, 640, 260);
+  glowR.addColorStop(0, 'rgba(255,170,60,0.30)');
+  glowR.addColorStop(1, 'rgba(255,170,60,0)');
+  ctx.fillStyle = glowR;
+  ctx.fillRect(920, 596, 360, 124);
   // floor lived-in: straw, kernels, feathers, skid marks, rolling pumpkin
   ctx.fillStyle = 'rgba(255,220,140,0.4)';
   for (const [sx, sy] of [[70, 640], [220, 660], [700, 650], [1010, 665], [1240, 630]]) {
@@ -519,6 +562,28 @@ function drawCornRows(ctx, p, t) {
   }
 }
 
+function hudPill(ctx, x, y, w, h) {
+  // chunky HUD pill with depth: soft shadow, lit top edge, dark body
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  art.rr(ctx, x + 2, y + 3, w, h, 10);
+  ctx.fill();
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, 'rgba(255,220,150,0.28)');
+  g.addColorStop(0.2, 'rgba(48,28,10,0.92)');
+  g.addColorStop(1, 'rgba(10,6,2,0.95)');
+  ctx.fillStyle = g;
+  art.rr(ctx, x, y, w, h, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,214,140,0.4)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,240,200,0.55)';
+  ctx.beginPath();
+  ctx.moveTo(x + 10, y + 1.5);
+  ctx.lineTo(x + w - 10, y + 1.5);
+  ctx.stroke();
+}
+
 export function drawHUD(ctx, G) {
   const run = G.run;
   const p = G.play;
@@ -528,6 +593,15 @@ export function drawHUD(ctx, G) {
   ctx.fillRect(0, 0, W, HUD_H);
   ctx.fillStyle = '#ffd94a';
   ctx.fillRect(0, HUD_H - 3, W, 3);
+  // depth pills behind every HUD group (fixed layout, same order as below)
+  hudPill(ctx, 10, 6, 200, 44);
+  hudPill(ctx, 200, 6, 104, 44);
+  hudPill(ctx, 292, 6, 144, 44);
+  hudPill(ctx, 424, 6, 108, 44);
+  hudPill(ctx, 520, 6, 132, 44);
+  hudPill(ctx, 646, 6, 138, 44);
+  hudPill(ctx, 772, 6, 104, 44);
+  hudPill(ctx, 864, 6, 124, 44);
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   let x = 16;

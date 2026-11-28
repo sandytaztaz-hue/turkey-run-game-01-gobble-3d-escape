@@ -189,6 +189,29 @@ export function updateWorld(p, run, dt) {
   for (const pud of p.puddles) pud.x -= move;
   p.puddles = p.puddles.filter((pud) => pud.x + pud.w / 2 > -80);
 
+  // close calls: a hazard that whistles past Gobble without hitting him
+  // is a narrow escape — +175, a bubble, and a tally for the victory screen
+  for (const hz of p.hazards) {
+    if (!hz.hit && !hz.passed && hz.x < pl.x - 40) {
+      hz.passed = true;
+      const hzY = hz.kind === 'knife' ? hz.y : hz.kind === 'apple' ? hz.y : GROUND_Y - 40;
+      if (Math.abs(hzY - (GROUND_Y + pl.y - 60)) < 130 && p.calloutT <= 0) {
+        run.score += 175;
+        run.closeCalls = (run.closeCalls || 0) + 1;
+        p.callout = { who: 'Gobble', text: 'NARROW ESCAPE! +175' };
+        p.calloutT = 1.8;
+        spawnParticle(p, pl.x + 30, GROUND_Y - 90, '#ffd94a', 8, 200);
+      }
+    }
+  }
+  // Hank closing in: warn once per approach, never spam the bubble
+  if (p.hankGap < 28 && p.calloutT <= 0 && !p.cornerWarned && !p.finished) {
+    p.cornerWarned = true;
+    p.callout = { who: 'Hank', text: 'CORNER IT!' };
+    p.calloutT = 1.6;
+  }
+  if (p.hankGap > 45) p.cornerWarned = false;
+
   // particles + decoys
   for (const pt of p.particles) {
     pt.t += dt;

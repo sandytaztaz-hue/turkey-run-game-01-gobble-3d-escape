@@ -69,6 +69,9 @@ function finishLeg() {
     legIndex: p.legIndex, grade, score: legScore, corn: p.legCorn,
     hits: p.legHits, bestCombo: run.bestCombo, featsEarned,
   };
+  // a clean leg rescues two poults, a rough one still brings one home —
+  // the victory screen's POULTS SAVED card counts these
+  run.poultsSaved += p.legHits === 0 ? 2 : 1;
   run.goldenCornTotal += p.legGoldenTotal;
   run.goldenCornGot += p.legGoldenGot;
   G.lastLegResult = run.legResults[p.legIndex];
@@ -199,6 +202,9 @@ window.addEventListener('keydown', (e) => {
     else if (k === 'f' || k === 'F') { doBurst(G.play, G.run); }
     else if (k === 'p' || k === 'P') { G.paused = !G.paused; }
   } else if (G.screen === 'title' && (k === 'Enter' || k === ' ')) {
+    startLeg(0);
+  } else if (G.screen === 'report' && (k === 'Enter' || k === ' ')) {
+    G.run = freshRun();
     startLeg(0);
   } else if (G.screen === 'map' && k === 'Escape') {
     G.screen = 'title';
@@ -343,7 +349,7 @@ window.__game = {
   muted() { return AudioBus.muted; },
 };
 
-// Boot: title screen, or a staged shot (?shot=play|title|barn|shop).
+// Boot: title screen, or a staged shot (?shot=play|title|barn|shop|sanctuary|victory).
 const params = new URLSearchParams(location.search);
 const shot = params.get('shot');
 if (shot) {

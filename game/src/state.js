@@ -28,6 +28,8 @@ export function freshRun() {
     ghostClean: true,
     legHits: 0,
     legCorn: 0,
+    closeCalls: 0,
+    poultsSaved: 0,
   };
 }
 
@@ -61,6 +63,7 @@ export function freshPlay(legIndex, run) {
     rushBannerT: 0,
     callout: null,
     calloutT: 0,
+    cornerWarned: false,
     slideCalloutT: 0,
     comboLostT: 0,
     pardonCine: 0,
@@ -111,6 +114,8 @@ export function saveSnapshot(run) {
     legResults: run.legResults.map((r) => Object.assign({}, r)),
     pardonUsed: run.pardonUsed,
     totalCorn: run.totalCorn,
+    closeCalls: run.closeCalls || 0,
+    poultsSaved: run.poultsSaved || 0,
     savedAt: new Date().toISOString(),
   };
 }
@@ -126,6 +131,8 @@ export function restoreSnapshot(snap) {
   run.legResults = (snap.legResults || []).map((r) => Object.assign({}, r));
   run.pardonUsed = !!snap.pardonUsed;
   run.totalCorn = snap.totalCorn || 0;
+  run.closeCalls = snap.closeCalls || 0;
+  run.poultsSaved = snap.poultsSaved || 0;
   return run;
 }
 
