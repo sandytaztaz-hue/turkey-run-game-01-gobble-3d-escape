@@ -617,6 +617,235 @@ function makeCornCob(gold) {
   ], 0, 0, 0, {});
 }
 
+// ---- R16 density helpers ---------------------------------------------------
+// Every added figure is caught mid-action with a clear verb; every face
+// goes through makeEye. All props are solid 3D volumes, no flat art.
+function makeFlyingBird(s, seed) {
+  const flap = Math.sin(seed * 3.1) * 0.5;
+  const parts = [];
+  parts.push(mesh(sphG(0.16, 10, 8), mat(0x3a3a4a), 0, 0, 0, { sx: 1.4, sy: 0.8, sz: 0.7 }));
+  parts.push(mesh(sphG(0.09, 8, 6), mat(0x3a3a4a), 0.2, 0.08, 0, {}));
+  parts.push(mesh(coneG(0.04, 0.14, 6), mat(0xe8a020), 0.32, 0.08, 0, { rz: -Math.PI / 2 }));
+  parts.push(mesh(sphG(0.2, 8, 6), mat(0x2a2a3a), -0.1, 0.12, 0.12, { sx: 1.6, sy: 0.25, sz: 0.5, rz: 0.5 + flap }));
+  parts.push(mesh(sphG(0.2, 8, 6), mat(0x2a2a3a), -0.1, 0.12, -0.12, { sx: 1.6, sy: 0.25, sz: 0.5, rz: -0.5 - flap }));
+  parts.push(...makeEye({ x: 0.23, y: 0.11, z: 0.06, r: 0.045, iris: 0x1a1a1a, lid: 0x3a3a4a, gaze: 0.3 }));
+  return grp(parts, 0, 0, 0, { s });
+}
+function makeGoat(s) {
+  const parts = [];
+  parts.push(mesh(sphG(0.32, 12, 10), mat(0xe8e0d0), 0, 0.62, 0, { sx: 1.4, sy: 0.85, sz: 0.75 }));
+  parts.push(mesh(sphG(0.2, 10, 8), mat(0xe8e0d0), 0.48, 0.42, 0, { rz: 0.5 }));
+  parts.push(mesh(coneG(0.05, 0.3, 6), mat(0x8a7a5a), 0.42, 0.62, 0.1, { rz: -0.7 }));
+  parts.push(mesh(coneG(0.05, 0.3, 6), mat(0x8a7a5a), 0.42, 0.62, -0.1, { rz: -0.7 }));
+  parts.push(mesh(sphG(0.07, 8, 6), mat(0xd8c8b0), 0.66, 0.34, 0, { sx: 1.2, sy: 0.8, sz: 0.8 }));
+  parts.push(...makeEye({ x: 0.52, y: 0.48, z: 0.14, r: 0.07, iris: 0x6a4a1a, ring: 0xc9a86a, lid: 0xe8e0d0, gaze: 0.3 }));
+  for (const [lx, lz] of [[-0.32, 0.14], [-0.32, -0.14], [0.32, 0.14], [0.32, -0.14]]) {
+    parts.push(mesh(cylG(0.05, 0.05, 0.4, 6), mat(0xc9b89a), lx, 0.2, lz, {}));
+  }
+  parts.push(mesh(cylG(0.04, 0.02, 0.35, 6), mat(0xe8e0d0), -0.5, 0.75, 0, { rz: 1.0 }));
+  return grp(parts, 0, 0, 0, { s });
+}
+function makeCrow(s) {
+  const parts = [];
+  parts.push(mesh(sphG(0.2, 10, 8), mat(0x1a1a22), 0, 0.22, 0, { sx: 1.2, sy: 0.9, sz: 0.8 }));
+  parts.push(mesh(sphG(0.12, 8, 6), mat(0x1a1a22), 0.2, 0.42, 0, {}));
+  parts.push(mesh(coneG(0.04, 0.16, 6), mat(0xe8a020), 0.36, 0.42, 0, { rz: -Math.PI / 2 }));
+  parts.push(mesh(sphG(0.14, 8, 6), mat(0x14141c), -0.22, 0.3, 0, { sx: 1.4, sy: 0.4, sz: 0.5, rz: 0.5 }));
+  parts.push(...makeEye({ x: 0.24, y: 0.45, z: 0.08, r: 0.05, iris: 0x1a1a1a, lid: 0x1a1a22, gaze: 0.3 }));
+  parts.push(mesh(cylG(0.03, 0.03, 0.12, 6), mat(0xe8a020), -0.05, 0.06, 0.06, {}));
+  parts.push(mesh(cylG(0.03, 0.03, 0.12, 6), mat(0xe8a020), -0.05, 0.06, -0.06, {}));
+  return grp(parts, 0, 0, 0, { s });
+}
+function makeButterfly(t, seed) {
+  const flap = Math.sin(t * 9 + seed * 2.4) * 0.6;
+  const col = [0xe86aa0, 0xffb020, 0x6a9ae8][seed % 3];
+  const parts = [];
+  parts.push(mesh(capG(0.03, 0.12, 6), mat(0x2a2a2a), 0, 0, 0, { rx: Math.PI / 2 }));
+  parts.push(mesh(sphG(0.09, 8, 6), mat(col), -0.02, 0.05, 0.1, { sx: 1.4, sy: 0.25, sz: 0.9, rz: flap }));
+  parts.push(mesh(sphG(0.09, 8, 6), mat(col), -0.02, 0.05, -0.1, { sx: 1.4, sy: 0.25, sz: 0.9, rz: -flap }));
+  parts.push(...makeEye({ x: 0.05, y: 0.03, z: 0.03, r: 0.03, iris: 0x1a1a1a, lid: 0x2a2a2a, gaze: 0.3 }));
+  return grp(parts, 0, 0, 0, { s: 1.4 });
+}
+function makeCloud(s) {
+  return grp([
+    mesh(sphG(0.7, 10, 8), mat(0xffffff, { rough: 1 }), 0, 0, 0, { sx: 1.4, sy: 0.55, sz: 0.6 }),
+    mesh(sphG(0.5, 10, 8), mat(0xffffff, { rough: 1 }), -0.7, 0.1, 0, { sx: 1.2, sy: 0.6, sz: 0.6 }),
+    mesh(sphG(0.5, 10, 8), mat(0xffffff, { rough: 1 }), 0.7, 0.12, 0, { sx: 1.2, sy: 0.6, sz: 0.6 }),
+    mesh(sphG(0.4, 8, 6), mat(0xffe9d0, { rough: 1 }), 0.2, 0.3, 0, {}),
+  ], 0, 0, 0, { s });
+}
+function makeVariedTree(color, s, seed) {
+  const a = prand(seed * 3), b = prand(seed * 3 + 1), c = prand(seed * 3 + 2);
+  return grp([
+    mesh(cylG(0.16, 0.26, 1.6, 8), mat(0x4a2c12), 0, 0.8, 0, { rz: (a - 0.5) * 0.12 }),
+    mesh(sphG(0.9 + a * 0.3, 12, 10), mat(color), 0, 2.2, 0, { sx: 1.2, sy: 0.85, sz: 0.9 }),
+    mesh(sphG(0.55 + b * 0.25, 10, 8), mat(color), -0.75, 1.7 + b * 0.3, 0.15, {}),
+    mesh(sphG(0.5 + c * 0.3, 10, 8), mat(color), 0.7, 1.8 + c * 0.25, -0.12, {}),
+    mesh(sphG(0.4, 8, 6), mat(color), 0.1, 2.7 + a * 0.3, 0.1, {}),
+  ], 0, 0, 0, { s });
+}
+function makeFlower(color) {
+  const parts = [mesh(cylG(0.03, 0.03, 0.5, 6), mat(0x3a7a2a), 0, 0.25, 0, {})];
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.2566;
+    parts.push(mesh(sphG(0.07, 8, 6), mat(color), Math.cos(a) * 0.11, 0.55, Math.sin(a) * 0.11, {}));
+  }
+  parts.push(mesh(sphG(0.06, 8, 6), mat(0xffd94a), 0, 0.56, 0, {}));
+  return grp(parts, 0, 0, 0, {});
+}
+function makeGrassTuft() {
+  return grp([
+    mesh(coneG(0.07, 0.55, 6), mat(0x4a8a2a), -0.12, 0.27, 0, { rz: 0.25 }),
+    mesh(coneG(0.07, 0.65, 6), mat(0x5a9a32), 0, 0.32, 0, {}),
+    mesh(coneG(0.07, 0.5, 6), mat(0x3a7a22), 0.12, 0.25, 0, { rz: -0.25 }),
+  ], 0, 0, 0, {});
+}
+function makeWheelbarrow() {
+  const parts = [
+    mesh(boxG(1.1, 0.35, 0.7), mat(0x8a5a2a), 0, 0.55, 0, {}),
+    mesh(cylG(0.28, 0.28, 0.12, 12), mat(0x2a2a2a), 0.62, 0.28, 0, { rz: Math.PI / 2 }),
+    mesh(cylG(0.04, 0.04, 0.9, 6), mat(0x6e4520), -0.75, 0.6, 0.28, { rz: 0.9 }),
+    mesh(cylG(0.04, 0.04, 0.9, 6), mat(0x6e4520), -0.75, 0.6, -0.28, { rz: 0.9 }),
+  ];
+  for (let i = 0; i < 3; i++) {
+    const cob = makeCornCob(false);
+    cob.position.set(-0.25 + i * 0.25, 0.78, (i % 2 ? 0.12 : -0.12));
+    cob.rotation.z = 0.4 + i * 0.3;
+    parts.push(cob);
+  }
+  return grp(parts, 0, 0, 0, {});
+}
+function makeHangingPans() {
+  const parts = [mesh(boxG(2.6, 0.06, 0.06), mat(0x3a2c1c), 0, 0.3, 0, {})];
+  for (let i = 0; i < 3; i++) {
+    const px = -0.9 + i * 0.9;
+    parts.push(mesh(cylG(0.32, 0.32, 0.08, 14), mat(0xc9702e, { metal: 0.6, rough: 0.35 }), px, -0.1, 0, { rx: Math.PI / 2 }));
+    parts.push(mesh(cylG(0.05, 0.05, 0.06, 8), mat(0xffd94a, { metal: 0.6, rough: 0.3 }), px, -0.1, 0.06, { rx: Math.PI / 2 }));
+    parts.push(mesh(boxG(0.06, 0.3, 0.04), mat(0x3a2c1c), px, 0.18, 0, {}));
+  }
+  for (let i = 0; i < 2; i++) {
+    const px = -0.45 + i * 0.9;
+    parts.push(mesh(cylG(0.03, 0.03, 0.5, 6), mat(0x9aa0a8, { metal: 0.6, rough: 0.4 }), px, -0.15, 0.05, {}));
+    parts.push(mesh(sphG(0.09, 8, 6), mat(0x9aa0a8, { metal: 0.6, rough: 0.4 }), px, -0.42, 0.05, { sx: 1, sy: 0.6, sz: 0.4 }));
+  }
+  return grp(parts, 0, 0, 0, {});
+}
+function makeGarlicString(color) {
+  const parts = [mesh(cylG(0.02, 0.02, 0.9, 6), mat(0x8a7a5a), 0, 0, 0, {})];
+  for (let i = 0; i < 4; i++) {
+    parts.push(mesh(sphG(0.11, 8, 6), mat(color), (i % 2 ? 0.09 : -0.09), -0.1 - i * 0.2, 0, { sy: 1.2 }));
+  }
+  return grp(parts, 0, 0, 0, {});
+}
+function makeWallClock() {
+  return grp([
+    mesh(cylG(0.42, 0.42, 0.08, 20), mat(0x3a2c1c), 0, 0, 0, { rx: Math.PI / 2 }),
+    mesh(cylG(0.36, 0.36, 0.09, 20), mat(0xfff8ea), 0, 0, 0.01, { rx: Math.PI / 2 }),
+    mesh(boxG(0.05, 0.26, 0.02), mat(0x1a1a1a), 0.08, 0.08, 0.06, { rz: -0.7 }),
+    mesh(boxG(0.04, 0.32, 0.02), mat(0x1a1a1a), -0.05, 0.1, 0.06, { rz: 0.4 }),
+    mesh(sphG(0.04, 8, 6), mat(0xd43d2a), 0, 0, 0.06, { cast: false }),
+  ], 0, 0, 0, {});
+}
+function makeKitchenWindow() {
+  return grp([
+    mesh(boxG(1.5, 1.7, 0.1), mat(0x3a2c1c), 0, 0, 0, {}),
+    mesh(boxG(1.3, 1.5, 0.06), basic(0xffc46a, { fog: false }), 0, 0, 0.04, { cast: false }),
+    mesh(boxG(0.08, 1.5, 0.04), mat(0x3a2c1c), 0, 0, 0.07, {}),
+    mesh(boxG(1.3, 0.08, 0.04), mat(0x3a2c1c), 0, 0, 0.07, {}),
+    mesh(sphG(0.3, 10, 8), basic(0xffe9a0, { fog: false }), -0.3, 0.4, 0.08, { cast: false }),
+  ], 0, 0, 0, {});
+}
+function makeTowel() {
+  return grp([
+    mesh(boxG(0.5, 0.9, 0.06), mat(0xc94f38, { rough: 0.95 }), 0, -0.4, 0, {}),
+    mesh(boxG(0.5, 0.12, 0.07), mat(0xfff8ea, { rough: 0.95 }), 0, -0.75, 0, {}),
+    mesh(cylG(0.04, 0.04, 0.6, 6), mat(0x3a2c1c), 0, 0.1, 0, { rz: Math.PI / 2 }),
+  ], 0, 0, 0, {});
+}
+function makeRug() {
+  return grp([
+    mesh(boxG(5.2, 0.05, 2.8), mat(0x8a3a2a, { rough: 1 }), 0, 0, 0, { recv: true }),
+    mesh(boxG(4.7, 0.06, 2.3), mat(0xc9a86a, { rough: 1 }), 0, 0.005, 0, { recv: true }),
+    mesh(boxG(4.2, 0.06, 1.8), mat(0x7a4a8e, { rough: 1 }), 0, 0.01, 0, { recv: true }),
+  ], 0, 0, 0, {});
+}
+function makeTippedBasket() {
+  const parts = [
+    mesh(cylG(0.42, 0.3, 0.5, 12), mat(0x8a6a3a), 0, 0, 0, { rz: 1.35 }),
+  ];
+  for (let i = 0; i < 5; i++) {
+    parts.push(mesh(sphG(0.13, 10, 8), mat(i % 2 ? 0xd43d2a : 0xe8701a), 0.5 + i * 0.28, 0.06, (i % 2 ? 0.18 : -0.15), {}));
+  }
+  parts.push(mesh(sphG(0.13, 10, 8), mat(0xd43d2a), 0.35, 0.3, 0.1, {}));
+  return grp(parts, 0, 0, 0, {});
+}
+function makeFallenChair() {
+  return grp([
+    mesh(boxG(0.7, 0.08, 0.7), mat(0x6e4520), 0, 0.35, 0, {}),
+    mesh(boxG(0.7, 0.9, 0.08), mat(0x6e4520), -0.32, 0.75, 0, {}),
+    mesh(cylG(0.05, 0.05, 0.7, 6), mat(0x5a3a1a), -0.28, 0.35, 0.28, { rx: Math.PI / 2 }),
+    mesh(cylG(0.05, 0.05, 0.7, 6), mat(0x5a3a1a), 0.28, 0.35, 0.28, { rx: Math.PI / 2 }),
+    mesh(cylG(0.05, 0.05, 0.7, 6), mat(0x5a3a1a), -0.28, 0.35, -0.28, { rx: Math.PI / 2 }),
+    mesh(cylG(0.05, 0.05, 0.7, 6), mat(0x5a3a1a), 0.28, 0.35, -0.28, { rx: Math.PI / 2 }),
+  ], 0, 0, 0, { rz: 1.35 });
+}
+function makeSteamPuffs(t, seed) {
+  const parts = [];
+  for (let i = 0; i < 3; i++) {
+    const bob = Math.sin(t * 2.2 + seed + i * 1.9) * 0.08;
+    parts.push(mesh(sphG(0.16 - i * 0.02, 8, 6), mat(0xffffff, { op: 0.55 - i * 0.1, rough: 1 }), (i - 1) * 0.14 + bob, 0.25 + i * 0.22, 0, { cast: false }));
+  }
+  return grp(parts, 0, 0, 0, {});
+}
+function makeDrumstick() {
+  return grp([
+    mesh(sphG(0.22, 10, 8), mat(0x8a4a1a), 0, 0, 0, { sx: 1, sy: 1.2, sz: 0.9 }),
+    mesh(cylG(0.05, 0.05, 0.3, 6), mat(0xf2ead8), 0.1, -0.32, 0, { rz: 0.4 }),
+    mesh(sphG(0.06, 8, 6), mat(0xf2ead8), 0.16, -0.44, 0, {}),
+  ], 0, 0, 0, {});
+}
+function makeFlyingFeather(t, seed) {
+  const bob = Math.sin(t * 3 + seed * 1.7) * 0.12;
+  return grp([
+    mesh(sphG(0.14, 8, 6), mat(seed % 2 ? 0xf2ead8 : 0xc98a4a), 0, bob, 0, { sx: 1.6, sy: 0.5, sz: 0.3, rz: seed * 0.7 }),
+  ], 0, 0, 0, {});
+}
+function makeFirework(color, seed) {
+  const parts = [mesh(sphG(0.12, 8, 6), mat(color, { emissive: color, ei: 2 }), 0, 0, 0, { cast: false })];
+  for (let i = 0; i < 8; i++) {
+    const a = i * 0.785 + seed;
+    parts.push(mesh(sphG(0.07, 6, 4), mat(color, { emissive: color, ei: 1.8 }), Math.cos(a) * 0.7, Math.sin(a) * 0.7, 0, { cast: false }));
+  }
+  return grp(parts, 0, 0, 0, {});
+}
+function makeFeastTable() {
+  const parts = [
+    mesh(boxG(3.4, 0.16, 1.6), mat(0x7a4a22), 0, 1.0, 0, {}),
+    mesh(boxG(0.2, 1.0, 0.2), mat(0x5a3a1a), -1.5, 0.5, 0.6, {}),
+    mesh(boxG(0.2, 1.0, 0.2), mat(0x5a3a1a), 1.5, 0.5, 0.6, {}),
+    mesh(boxG(0.2, 1.0, 0.2), mat(0x5a3a1a), -1.5, 0.5, -0.6, {}),
+    mesh(boxG(0.2, 1.0, 0.2), mat(0x5a3a1a), 1.5, 0.5, -0.6, {}),
+  ];
+  const dishCols = [0xd43d2a, 0xe8a020, 0x7a9a4a, 0xc94f38];
+  for (let i = 0; i < 4; i++) {
+    parts.push(mesh(cylG(0.34, 0.26, 0.14, 12), mat(0xfff8ea), -1.2 + i * 0.8, 1.15, 0, {}));
+    parts.push(mesh(sphG(0.2, 10, 8), mat(dishCols[i]), -1.2 + i * 0.8, 1.26, 0, { sy: 0.6 }));
+  }
+  for (let i = 0; i < 3; i++) {
+    const cx = -0.9 + i * 0.9;
+    parts.push(mesh(cylG(0.05, 0.05, 0.4, 8), mat(0xfff8ea), cx, 1.28, 0.5, {}));
+    parts.push(mesh(coneG(0.06, 0.22, 8), mat(0xffd94a, { emissive: 0xffb020, ei: 2 }), cx, 1.58, 0.5, { cast: false }));
+  }
+  const g = grp(parts, 0, 0, 0, {});
+  const light = new THREE.PointLight(0xffc46a, 10, 7, 1.8);
+  light.position.set(0, 1.8, 0.8);
+  g.add(light);
+  return g;
+}
+function makeWarmGlow() {
+  return mesh(sphG(2.4, 16, 12), basic(0xffb347, { op: 0.16, fog: false }), 0, 0, 0, { cast: false });
+}
+
 // ---- shared actor staging -------------------------------------------------
 function stageActors(p, t, opts) {
   opts = opts || {};
@@ -791,6 +1020,59 @@ export function renderPlay3D(G) {
         scene.add(tr);
       }
       addFence(-3.2, -8.5, 8.5);
+      // R16 density: grazing + dust-bathing turkeys, varied trees, stream duck, butterflies
+      const r16graze1 = makeTurkey(0.9, t * 8, false, false);
+      r16graze1.position.set(-5.5, 0.15, -2.0);
+      r16graze1.rotation.z = -0.42;
+      scene.add(r16graze1);
+      const r16graze2 = makeTurkey(0.85, t * 9 + 2, false, false);
+      r16graze2.position.set(4.8, 0.15, -2.6);
+      r16graze2.rotation.z = -0.38;
+      scene.add(r16graze2);
+      const r16graze3 = makeTurkey(0.8, t * 7 + 4, false, false);
+      r16graze3.position.set(-2.2, 0.15, -3.4);
+      r16graze3.rotation.z = -0.45;
+      scene.add(r16graze3);
+      const r16dust = makeTurkey(0.85, t * 6, false, false);
+      r16dust.position.set(2.4, 0.1, -1.6);
+      r16dust.scale.y = 0.55;
+      r16dust.rotation.z = 0.25;
+      scene.add(r16dust);
+      for (let i = 0; i < 4; i++) {
+        scene.add(mesh(sphG(0.16, 8, 6), mat(0xc9a86a, { op: 0.7 }), 2.0 + prand(i + 60) * 0.9, 0.25 + prand(i + 70) * 0.25, -1.4, { cast: false }));
+      }
+      for (const [tx, tz, tc, ts, td] of [[-6.5, -6.5, 0xc93d1e, 1.1, 11], [6.8, -7.0, 0xe07b12, 1.3, 23], [0.5, -9.0, 0xd9a012, 0.9, 37]]) {
+        const vt = makeVariedTree(tc, ts, td);
+        vt.position.set(tx, 0, tz);
+        scene.add(vt);
+      }
+      const r16stream = new THREE.Mesh(planeG(6.0, 2.0), mat(0x2a5a8a, { rough: 0.15, metal: 0.3 }));
+      r16stream.rotation.x = -Math.PI / 2;
+      r16stream.position.set(3.8, 0.05, 1.8);
+      r16stream.receiveShadow = true;
+      scene.add(r16stream);
+      const r16sduck = makeDuck(0.9, t);
+      r16sduck.position.set(3.4, 0.18, 1.8);
+      scene.add(r16sduck);
+      for (let i = 0; i < 4; i++) {
+        const bf = makeButterfly(t, i + 1);
+        bf.position.set(-5 + i * 3.2, 1.2 + prand(i + 80) * 0.7, -1.0);
+        scene.add(bf);
+      }
+      for (let i = 0; i < 8; i++) {
+        const fl = makeFlower([0xe86aa0, 0xffd94a, 0xffffff, 0xc94f38][i % 4]);
+        fl.position.set(-6.5 + i * 1.8, 0, -1.2 - prand(i + 90) * 1.6);
+        scene.add(fl);
+      }
+      for (let i = 0; i < 4; i++) {
+        scene.add(mesh(sphG(0.3 + prand(i + 100) * 0.2, 8, 6), mat(0x8a8a8a), -4 + i * 2.6, 0.12, -2.2 - prand(i + 110) * 0.8, { sy: 0.6, cast: false }));
+      }
+      const r16cloud1 = makeCloud(1.3);
+      r16cloud1.position.set(-5, 4.2, -11);
+      scene.add(r16cloud1);
+      const r16cloud2 = makeCloud(1.0);
+      r16cloud2.position.set(5, 4.4, -12);
+      scene.add(r16cloud2);
       stageActors(p, t, { gobbleScale: 1.15 });
       return (governedRender(), true);
     }
@@ -863,6 +1145,89 @@ export function renderPlay3D(G) {
       pk2.rotation.z = 0.4;
       scene.add(pk2);
       // Gobble BIG on the table in the tableau, Hank + Biscuit staged;
+      // R16 density: fill the bare wall and floor (tableau + live play share it)
+      const r16pans = makeHangingPans();
+      r16pans.position.set(wx(950), 4.0, -6.7);
+      scene.add(r16pans);
+      const r16win = makeKitchenWindow();
+      r16win.position.set(wx(430), 3.9, -6.8);
+      scene.add(r16win);
+      const r16clock = makeWallClock();
+      r16clock.position.set(wx(640), 4.4, -6.7);
+      scene.add(r16clock);
+      const r16garlic = makeGarlicString(0xf2ead8);
+      r16garlic.position.set(wx(150), 3.4, -6.7);
+      scene.add(r16garlic);
+      const r16onion = makeGarlicString(0xc9a86a);
+      r16onion.position.set(wx(1150), 3.4, -6.7);
+      scene.add(r16onion);
+      const r16towel = makeTowel();
+      r16towel.position.set(wx(1240), 2.9, -6.7);
+      scene.add(r16towel);
+      const r16rug = makeRug();
+      r16rug.position.set(0, 0.04, 1.4);
+      scene.add(r16rug);
+      const r16basket = makeTippedBasket();
+      r16basket.position.set(wx(180), 0.1, 1.1);
+      scene.add(r16basket);
+      const r16chair = makeFallenChair();
+      r16chair.position.set(wx(1090), 0.1, 1.3);
+      scene.add(r16chair);
+      // second flock pecking corn on the tiles
+      for (const [cx, cz, cs] of [[520, 1.1, 1.6], [600, 0.9, 1.5], [680, 1.2, 1.7]]) {
+        const ch = makeChick(cs, cx);
+        ch.position.set(wx(cx), 0, cz);
+        ch.rotation.z = 0.42;
+        scene.add(ch);
+      }
+      // corn trail leading toward the door
+      for (let i = 0; i < 8; i++) {
+        scene.add(mesh(sphG(0.06, 8, 6), mat(0xffd94a), wx(760 + i * 55), 0.06, 1.5 - i * 0.08, { cast: false }));
+      }
+      // farm dog leaping for a drumstick mid-air
+      const r16dog = makeDog(1.0, t);
+      r16dog.position.set(wx(240), 1.0, 0.6);
+      r16dog.rotation.z = -0.5;
+      scene.add(r16dog);
+      const r16drum = makeDrumstick();
+      r16drum.position.set(wx(330), 2.1, 0.6);
+      r16drum.rotation.z = 0.6;
+      scene.add(r16drum);
+      // hen flapping on the table edge, knocking a cup over
+      const r16hen = makeHen(1.0);
+      r16hen.position.set(wx(880), 1.25, 0.4);
+      r16hen.rotation.z = -0.55;
+      scene.add(r16hen);
+      scene.add(mesh(cylG(0.09, 0.07, 0.22, 10), mat(0xc94f38), wx(930), 1.22, 0.35, { rz: 1.35 }));
+      // second steaming pot with a domed lid + steam puffing from both pots
+      const pot2 = grp([
+        mesh(cylG(0.34, 0.28, 0.3, 12), mat(0x2a2a2a, { metal: 0.5, rough: 0.4 }), 0, 0.15, 0, {}),
+        mesh(sphG(0.3, 12, 8), mat(0x9aa0a8, { metal: 0.5, rough: 0.4 }), 0, 0.32, 0, { sy: 0.4 }),
+      ], wx(850), 1.16, -0.6, {});
+      scene.add(pot2);
+      const st1 = makeSteamPuffs(t, 1);
+      st1.position.set(wx(375), 1.55, -0.6);
+      scene.add(st1);
+      const st2 = makeSteamPuffs(t, 4);
+      st2.position.set(wx(850), 1.55, -0.6);
+      scene.add(st2);
+      // feathers and corn kernels flying through the kitchen air
+      for (let i = 0; i < 6; i++) {
+        const f = makeFlyingFeather(t, i + 1);
+        f.position.set(wx(300 + i * 140), 1.8 + prand(i + 20) * 1.4, 0.5);
+        scene.add(f);
+      }
+      for (let i = 0; i < 5; i++) {
+        scene.add(mesh(sphG(0.06, 8, 6), mat(0xffd94a), wx(480 + i * 110), 2.2 + prand(i + 40) * 0.9, 0.5, { cast: false }));
+      }
+      // Marge's pie sailing through the air in the tableau
+      if (p.tableau) {
+        const r16pie = grp([
+          mesh(cylG(0.34, 0.3, 0.12, 12), mat(0xc98a3a), 0, 0, 0, {}),
+          mesh(cylG(0.22, 0.22, 0.05, 12), mat(0x8a4a1a), 0, 0.08, 0, {}),
+        ], wx(540), 2.7, -0.4, { rz: 0.4 });
+        scene.add(r16pie);
+      }
       // in live play the shared staging puts them on the kitchen floor
       if (p.tableau) {
         const gob = makeTurkey(1.5, p.player.runPhase, false, false);
@@ -1011,6 +1376,64 @@ export function renderTitle3D(G) {
     const ch3 = makeChick(0.9, 5);
     ch3.position.set(wx(1240), 0, 0.3);
     scene.add(ch3);
+    // R16 density: fuller yard, sky life, fuller ground
+    for (const [hx, hz] of [[520, 0.2], [580, -0.4]]) {
+      const hn = makeHen(1.0);
+      hn.position.set(wx(hx), 0, hz);
+      hn.rotation.z = 0.45;
+      scene.add(hn);
+    }
+    for (const [cx, cz] of [[700, 0.6], [770, 0.3]]) {
+      const cc = makeChick(0.9, cx);
+      cc.position.set(wx(cx), 0.1, cz);
+      cc.rotation.z = -0.3;
+      scene.add(cc);
+    }
+    const r16runDog = makeDog(0.9, t);
+    r16runDog.position.set(wx(850), 0.35, 0.9);
+    r16runDog.rotation.z = -0.35;
+    scene.add(r16runDog);
+    scene.add(mesh(boxG(0.7, 0.07, 0.07), mat(0x8a6a3a), wx(905), 0.85, 0.9, { rz: 0.4 }));
+    const r16goat = makeGoat(1.0);
+    r16goat.position.set(wx(1080), 0, -3.4);
+    r16goat.rotation.y = Math.PI / 2;
+    scene.add(r16goat);
+    const r16crow = makeCrow(1.0);
+    r16crow.position.set(wx(300), 1.15, -4.2);
+    scene.add(r16crow);
+    for (let i = 0; i < 5; i++) {
+      const bd = makeFlyingBird(0.9, i + 1);
+      const bx = -4.5 + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.7;
+      bd.position.set(bx, 5.8 - Math.ceil(i / 2) * 0.4, -8);
+      scene.add(bd);
+    }
+    const r16tcloud1 = makeCloud(1.4);
+    r16tcloud1.position.set(-6, 5.0, -11);
+    scene.add(r16tcloud1);
+    const r16tcloud2 = makeCloud(1.1);
+    r16tcloud2.position.set(4, 4.9, -11);
+    scene.add(r16tcloud2);
+    scene.add(mesh(sphG(0.45, 14, 10), basic(0xeef1ff, { fog: false }), -2, 4.6, -11, { cast: false }));
+    scene.add(mesh(sphG(0.7, 14, 10), basic(0xc9d2f2, { op: 0.25, fog: false }), -2, 4.6, -11, { cast: false }));
+    for (const [px, pz, ps] of [[150, 0.8, 0.7], [950, -1.0, 1.1], [620, 1.0, 0.85]]) {
+      const pk = makePumpkin(ps);
+      pk.position.set(wx(px), 0, pz);
+      scene.add(pk);
+    }
+    for (const [hx, hz] of [[480, -2.0], [1150, -2.5]]) {
+      scene.add(mesh(cylG(0.5, 0.5, 0.8, 12), mat(0xd9b45a), wx(hx), 0.5, hz, { rx: Math.PI / 2 }));
+    }
+    const r16barrow = makeWheelbarrow();
+    r16barrow.position.set(wx(760), 0, -1.5);
+    scene.add(r16barrow);
+    for (let i = 0; i < 5; i++) {
+      scene.add(mesh(sphG(0.28 - i * 0.03, 8, 6), mat(0xb0b0b0, { op: 0.65 }), -5.8 - i * 0.12, 4.2 + i * 0.35, -7.5, { cast: false }));
+    }
+    for (let i = 0; i < 6; i++) {
+      const gt = makeGrassTuft();
+      gt.position.set(wx(120 + i * 200), 0, 1.3 - prand(i + 120) * 0.4);
+      scene.add(gt);
+    }
     return (governedRender(), true);
   } catch (e) {
     failed = true;
@@ -1051,6 +1474,45 @@ export function renderVictory3D(G) {
     const daff = makeDuck(1.1, t);
     daff.position.set(wx(560), wy(430), 0.8);
     scene.add(daff);
+    // R16 density: bigger celebration — cheering crowd, feast table, fireworks
+    const r16marge = makeMarge(1.0, true);
+    r16marge.position.set(wx(600), 0, -1.2);
+    r16marge.rotation.z = -0.12;
+    scene.add(r16marge);
+    for (const [cx, cy, sd] of [[480, 0.35, 13], [540, 0.6, 17], [620, 0.3, 19], [680, 0.55, 23]]) {
+      const ch = makeChick(0.9, sd);
+      ch.position.set(wx(cx), cy, 0.5);
+      ch.rotation.z = -0.25;
+      scene.add(ch);
+    }
+    const r16vhen = makeHen(1.0);
+    r16vhen.position.set(wx(560), 0.4, -0.8);
+    r16vhen.rotation.z = -0.5;
+    scene.add(r16vhen);
+    const r16vdog = makeDog(0.9, t);
+    r16vdog.position.set(wx(665), 0.8, 0.6);
+    r16vdog.rotation.z = -0.5;
+    scene.add(r16vdog);
+    const r16feast = makeFeastTable();
+    r16feast.position.set(wx(520), 0, -3.0);
+    scene.add(r16feast);
+    const r16glow = makeWarmGlow();
+    r16glow.position.set(wx(330), 2.2, -2);
+    scene.add(r16glow);
+    const r16fw1 = makeFirework(0xffd94a, 1);
+    r16fw1.position.set(-4, 5.6, -9);
+    scene.add(r16fw1);
+    const r16fw2 = makeFirework(0xe86aa0, 3);
+    r16fw2.position.set(-6.5, 5.2, -9);
+    scene.add(r16fw2);
+    for (let i = 0; i < 10; i++) {
+      scene.add(mesh(boxG(0.09, 0.09, 0.02), mat([0xffd94a, 0xe86aa0, 0x6a9ae8, 0x7a9a4a][i % 4]), wx(200 + i * 90), 2.4 + prand(i + 130) * 1.2, 0.6, { rz: i * 0.7, cast: false }));
+    }
+    for (let i = 0; i < 6; i++) {
+      const f = makeFlyingFeather(t, i + 11);
+      f.position.set(wx(280 + i * 130), 2.0 + prand(i + 140) * 1.3, 0.7);
+      scene.add(f);
+    }
     return (governedRender(), true);
   } catch (e) {
     failed = true;
