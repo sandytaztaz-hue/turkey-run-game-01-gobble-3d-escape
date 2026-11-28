@@ -2,9 +2,9 @@
 [![make.fun · turkey-run-game-01](https://make.fun/badge/turkey-run-game-01.svg)](https://make.fun/bounty/turkey-run-game-01?utm_source=github&utm_medium=readme&utm_campaign=turkey-run-game-01)
 [![rank](https://make.fun/badge/turkey-run-game-01/sandytaztaz-hue/turkey-run-game-01-gobble-3d-escape/rank.svg)](https://make.fun/bounty/turkey-run-game-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=turkey-run-game-01)
 [![reward](https://make.fun/badge/turkey-run-game-01/sandytaztaz-hue/turkey-run-game-01-gobble-3d-escape/reward.svg)](https://make.fun/bounty/turkey-run-game-01?utm_source=github&utm_medium=readme&utm_campaign=turkey-run-game-01)
-Gobble Into the Golden Hour — a turkey's seven-fence 3D escape from the Thanksgiving table, with Feather Burst decoys, Gobble Stuns, Gravy Slides, six named rushes and a refit shop between legs.
-
-Controls: Arrows / WASD run & jump, Space gobble, Shift feather burst, P pause, M mute, S save.
+Gobble's Autumn Morning — a hand-painted storybook turkey escape across seven farm fences, outrunning Farmer Hank, the oven and the carving knife before Thanksgiving breakfast.
+## How to play
+Arrows / WASD run & jump, Space gobble (stuns Hank), Shift feather burst (decoy), M mute, S save. Buy upgrades and pick a refit card in the morning market between legs.
 ## Run it
 ```sh
 node main.ts --output out
