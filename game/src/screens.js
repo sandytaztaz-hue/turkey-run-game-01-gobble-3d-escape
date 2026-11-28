@@ -419,11 +419,63 @@ export function drawReport(ctx, G) {
   const run = G.run;
   const t = G.time;
   const grade = overallGrade(run);
-  const rankText = grade === 'S' ? 'GRAND PARDONED LEGEND' : grade === 'A' ? 'MOONRISE HERO' : grade === 'B' ? 'BRAVE RUNNER' : 'LUCKY BIRD';
-  const totalDist = LEGS.reduce((sum, leg) => sum + (typeof leg === 'number' ? leg : leg.length), 0);
+  const rank = grade === 'S' ? 'GRAND PARDONED LEGEND' : grade === 'A' ? 'MOONRISE HERO' : grade === 'B' ? 'BRAVE RUNNER' : 'LUCKY BIRD';
+  let totalDist = LEGS.reduce((sum, leg) => sum + (typeof leg === 'number' ? leg : (leg.length || leg.distance || leg.dist || leg.m || 0)), 0);
+  if (!totalDist) totalDist = 8000;
+  const distText = totalDist.toLocaleString('en-US') + 'm / ' + totalDist.toLocaleString('en-US') + 'm';
+  const scoreText = run.score.toLocaleString('en-US');
 
-  // Tiny local helper: five-pointed star centered at (cx, cy), outer radius r.
-  function drawStar(cx, cy, r) {
+  const ok3d = renderVictory3D(G);
+  if (ok3d) {
+    blit3D(ctx);
+  } else {
+    art.drawSanctuaryWoods(ctx, t);
+    art.softShadow(ctx, 330, 644, 90, 18, 0.25);
+    art.drawTurkey(ctx, 330, 644, 1.9, t * 6);
+    art.drawChicken(ctx, 235, 668, 0.9, t, 3);
+    art.drawChicken(ctx, 300, 676, 0.85, t, 7);
+    art.drawChicken(ctx, 365, 672, 0.9, t, 11);
+    art.drawChicken(ctx, 425, 678, 0.8, t, 5);
+    art.drawHank(ctx, 110, 656, 1.0, t, { lean: -0.12 });
+  }
+
+  // Speech bubbles close above their speakers (measured head tops from the
+  // current victory shot: Hank's hat ~y429, Marge's cap ~y440; bubble body is
+  // ~27px tall with a ~13px tail, so the tail tips sit ~15px above each head).
+  art.speech(ctx, 'FOILED AGAIN!', 140, 374, true);
+  art.speech(ctx, 'TURKEY SANCTUARY', 640, 390, true);
+
+  // Panel: narrow right column, warm cream, warm-brown border.
+  ctx.save();
+  ctx.shadowColor = 'rgba(26, 14, 8, 0.35)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 6;
+  art.rr(ctx, 920, 36, 320, 648, 20);
+  ctx.fillStyle = '#fffaf0';
+  ctx.fill();
+  ctx.restore();
+  art.rr(ctx, 920, 36, 320, 648, 20);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#7a4a22';
+  ctx.stroke();
+
+  // Header pill.
+  art.rr(ctx, 934, 52, 292, 38, 19);
+  ctx.fillStyle = '#1d5c2e';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#d4a017';
+  ctx.stroke();
+  titleCase(ctx, 'ESCAPED DINNER!', 1080, 71, 'bold 22px Georgia, serif', '#fff8e7');
+
+  // Tagline.
+  titleCase(ctx, 'Gobble outsmarted Hank,', 1080, 104, 'italic 13px Georgia, serif', '#5a3a1a');
+  titleCase(ctx, 'Marge & the ovens!', 1080, 121, 'italic 13px Georgia, serif', '#5a3a1a');
+
+  // Score plaque: light parchment, thin double gold border, three gold stars,
+  // deep-gold small caps, big dark-green number, gold rule, best line.
+  const drawStar = (cx, cy, r) => {
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
       const rad = i % 2 === 0 ? r : r * 0.45;
@@ -433,173 +485,112 @@ export function drawReport(ctx, G) {
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
     ctx.closePath();
+    ctx.fillStyle = '#d4a017';
     ctx.fill();
-  }
-
-  // 1. Render the 3D world behind the panel (painted fallback if it fails).
-  const ok3d = renderVictory3D(G);
-  if (ok3d) {
-    blit3D(ctx);
-  } else {
-    art.drawSanctuaryWoods(ctx, t);
-    art.softShadow(ctx, 330, 650, 80, 12, 0.3);
-    art.drawTurkey(ctx, 330, 644, 1.9, t * 6, {});
-    art.drawChicken(ctx, 235, 668, 0.9, t, 3);
-    art.drawChicken(ctx, 300, 676, 0.85, t, 7);
-    art.drawChicken(ctx, 365, 672, 0.9, t, 11);
-    art.drawChicken(ctx, 425, 678, 0.8, t, 5);
-    art.drawHank(ctx, 110, 656, 1.0, t, { lean: -0.12 });
-  }
-
-  // 2. Speech bubbles, moved up into the empty sky band (y ~140) so no text
-  // touches any character, tree, or prop. Tails point down to the speakers.
-  art.speech(ctx, 'FOILED AGAIN!', 190, 140, true);
-  art.speech(ctx, 'TURKEY SANCTUARY', 560, 140, true);
-
-  // 3. Panel: narrow right column, x=920, y=36, w=320, h=648.
-  const px = 920, py = 36, pw = 320, ph = 648;
-  const cx = px + pw / 2;
-  const ix = px + 24, iw = pw - 48; // inner column: x=944, w=272
-  // Soft drop shadow.
-  art.rr(ctx, px + 6, py + 8, pw, ph, 20);
-  ctx.fillStyle = 'rgba(26, 14, 8, 0.30)';
-  ctx.fill();
-  // Panel body: near-white warm cream, 3px warm-brown border, 20px radius.
-  art.rr(ctx, px, py, pw, ph, 20);
-  ctx.fillStyle = '#fffaf0';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#7a4a22';
-  ctx.stroke();
-
-  // Header pill: dark-green pill, gold stroke, cream serif text.
-  art.rr(ctx, ix, 50, iw, 38, 19);
-  ctx.fillStyle = '#1d5c2e';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#ffd94a';
-  ctx.stroke();
-  titleCase(ctx, 'ESCAPED DINNER!', cx, 76, 'bold 22px Georgia, serif', '#fffaf0');
-
-  // Tagline, two italic lines.
-  titleCase(ctx, 'Gobble outsmarted Hank,', cx, 106, 'italic 13px Georgia, serif', '#7a4a22');
-  titleCase(ctx, 'Marge & the ovens!', cx, 124, 'italic 13px Georgia, serif', '#7a4a22');
-
-  // Score plaque: LIGHT parchment, thin double gold border, dark-green number.
-  art.rr(ctx, ix, 136, iw, 128, 12);
+  };
+  art.rr(ctx, 934, 134, 292, 126, 12);
   ctx.fillStyle = '#f7ecd2';
   ctx.fill();
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = '#d4a017';
   ctx.stroke();
-  art.rr(ctx, ix + 5, 141, iw - 10, 118, 7);
+  art.rr(ctx, 939, 139, 282, 116, 9);
   ctx.lineWidth = 1;
   ctx.strokeStyle = '#d4a017';
   ctx.stroke();
-  // Three small gold stars above the number.
+  drawStar(1048, 150, 7);
+  drawStar(1080, 150, 7);
+  drawStar(1112, 150, 7);
+  titleCase(ctx, 'FINAL SCORE', 1080, 170, 'bold 12px Georgia, serif', '#a67c00');
+  titleCase(ctx, scoreText, 1080, 206, 'bold 40px Georgia, serif', '#1d5c2e');
   ctx.fillStyle = '#d4a017';
-  drawStar(cx - 36, 158, 8);
-  drawStar(cx, 158, 8);
-  drawStar(cx + 36, 158, 8);
-  titleCase(ctx, 'FINAL SCORE', cx, 182, 'bold 12px Georgia, serif', '#a67c00');
-  titleCase(ctx, run.score.toLocaleString('en-US'), cx, 220, 'bold 40px Georgia, serif', '#1d5c2e');
-  // Thin gold rule under the number.
-  ctx.strokeStyle = '#d4a017';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(cx - 70, 232);
-  ctx.lineTo(cx + 70, 232);
-  ctx.stroke();
-  titleCase(ctx, 'NEW ALL-TIME BEST', cx, 250, 'bold 11px Georgia, serif', '#a67c00');
+  ctx.fillRect(1010, 232, 140, 2);
+  titleCase(ctx, 'NEW ALL-TIME BEST', 1080, 246, 'bold 11px Georgia, serif', '#a67c00');
 
-  // Three stat cards: plain white, single 1px warm-brown border, 8px radius,
-  // one small refined canvas-path icon at the left, no spine, no medallion.
-  const cards = [
-    { label: 'DISTANCE', value: totalDist.toLocaleString('en-US') + 'm / ' + totalDist.toLocaleString('en-US') + 'm', color: '#2e7a3a', icon: 'flag' },
-    { label: 'POULTS SAVED', value: run.poultsSaved + ' Chicks', color: '#d98a1f', icon: 'chick' },
-    { label: 'CLOSE CALLS', value: run.closeCalls + ' Dodges', color: '#d94f1e', icon: 'bolt' },
-  ];
-  for (let i = 0; i < cards.length; i++) {
-    const card = cards[i];
-    const cardY = 272 + i * 68;
-    const cardH = 60;
-    art.rr(ctx, ix, cardY, iw, cardH, 8);
-    ctx.fillStyle = '#ffffff';
+  // Three stat cards — each its own distinct style (mint / honey / rose),
+  // same height, same inner layout, no spine, no circle behind any icon.
+  const drawCardShell = (cardY, fill, border, radius) => {
+    art.rr(ctx, 934, cardY, 292, 66, radius);
+    ctx.fillStyle = fill;
     ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = '#7a4a22';
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = border;
     ctx.stroke();
-    // Small icon (~22px tall), accent color only, no background shape.
-    const icx = ix + 28, icy = cardY + cardH / 2;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    if (card.icon === 'flag') {
-      // Flag: vertical pole with a triangular pennant.
-      ctx.strokeStyle = card.color;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(icx - 4, icy - 11);
-      ctx.lineTo(icx - 4, icy + 11);
-      ctx.stroke();
-      ctx.fillStyle = card.color;
-      ctx.beginPath();
-      ctx.moveTo(icx - 4, icy - 11);
-      ctx.lineTo(icx + 13, icy - 6);
-      ctx.lineTo(icx - 4, icy - 1);
-      ctx.closePath();
-      ctx.fill();
-    } else if (card.icon === 'chick') {
-      // Chick: circle body, tiny triangle beak, dot eye.
-      ctx.fillStyle = card.color;
-      ctx.beginPath();
-      ctx.arc(icx - 2, icy + 1, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(icx + 6, icy - 1);
-      ctx.lineTo(icx + 14, icy + 2);
-      ctx.lineTo(icx + 6, icy + 5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#4a2c12';
-      ctx.beginPath();
-      ctx.arc(icx + 1, icy - 2, 1.6, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      // Lightning bolt: zigzag polygon.
-      ctx.fillStyle = card.color;
-      ctx.beginPath();
-      ctx.moveTo(icx + 2, icy - 11);
-      ctx.lineTo(icx - 8, icy + 1);
-      ctx.lineTo(icx - 2, icy + 1);
-      ctx.lineTo(icx - 4, icy + 11);
-      ctx.lineTo(icx + 8, icy - 2);
-      ctx.lineTo(icx + 2, icy - 2);
-      ctx.closePath();
-      ctx.fill();
-    }
-    // Label above value, left-aligned after the icon.
+  };
+  const drawCardText = (cardY, label, value) => {
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
+    ctx.textBaseline = 'middle';
     ctx.font = 'bold 11px Georgia, serif';
-    ctx.fillStyle = '#7a4a22';
-    ctx.fillText(card.label, ix + 56, cardY + 24);
+    ctx.fillStyle = '#5a3a1a';
+    ctx.fillText(label, 990, cardY + 21);
     ctx.font = 'bold 22px Georgia, serif';
     ctx.fillStyle = '#4a2c12';
-    ctx.fillText(card.value, ix + 56, cardY + 48);
-  }
+    ctx.fillText(value, 990, cardY + 45);
+    ctx.textAlign = 'center';
+  };
 
-  // Rank, all-time best, quote.
-  titleCase(ctx, 'RANK: ' + rankText, cx, 492, 'bold 16px Georgia, serif', '#4a2c12');
-  titleCase(ctx, 'ALL-TIME BEST: ' + run.score.toLocaleString('en-US') + ' PTS', cx, 512, '13px Georgia, serif', '#7a4a22');
-  titleCase(ctx, 'Seven fences, one pardon, and a turkey who', cx, 534, 'italic 13px Georgia, serif', '#7a4a22');
-  titleCase(ctx, 'outruns Thanksgiving into the night.', cx, 552, 'italic 13px Georgia, serif', '#7a4a22');
+  // DISTANCE: pale mint fill, 2px forest-green border, 14px radius, green flag.
+  drawCardShell(272, '#d8f0dc', '#2e7a3a', 14);
+  ctx.strokeStyle = '#2e7a3a';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(964, 294);
+  ctx.lineTo(964, 316);
+  ctx.stroke();
+  ctx.fillStyle = '#2e7a3a';
+  ctx.beginPath();
+  ctx.moveTo(964, 294);
+  ctx.lineTo(979, 299);
+  ctx.lineTo(964, 304);
+  ctx.closePath();
+  ctx.fill();
+  drawCardText(272, 'DISTANCE', distText);
 
-  // Buttons. button() only RETURNS the hit rect — it does NOT register it.
-  // Push each rect into the per-frame button list ourselves, once per frame.
-  const rAgain = button(ctx, ix, 566, iw, 46, 'PLAY AGAIN', 'bold 19px Georgia, serif', true, 'again');
-  if (!G.buttons.some((b) => b.id === 'again')) G.buttons.push(rAgain);
-  const rTitle = button(ctx, cx - 90, 620, 180, 34, 'Back to Title', 'bold 14px Georgia, serif', false, 'title');
-  if (!G.buttons.some((b) => b.id === 'title')) G.buttons.push(rTitle);
+  // POULTS SAVED: warm honey-amber tint, 2px amber border, 6px radius, chick.
+  drawCardShell(348, '#fbe7b8', '#d99a1f', 6);
+  ctx.fillStyle = '#e0a51c';
+  ctx.beginPath();
+  ctx.arc(964, 383, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#b97f0e';
+  ctx.beginPath();
+  ctx.moveTo(971, 381);
+  ctx.lineTo(979, 383);
+  ctx.lineTo(971, 385);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#4a2c12';
+  ctx.beginPath();
+  ctx.arc(966, 380, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  drawCardText(348, 'POULTS SAVED', run.poultsSaved + ' Chicks');
+
+  // CLOSE CALLS: pale rose tint, 2px red-orange border, 20px radius, bolt.
+  drawCardShell(424, '#fadcd8', '#d94f2b', 20);
+  ctx.fillStyle = '#d94f2b';
+  ctx.beginPath();
+  ctx.moveTo(969, 446);
+  ctx.lineTo(958, 460);
+  ctx.lineTo(964, 460);
+  ctx.lineTo(960, 468);
+  ctx.lineTo(972, 453);
+  ctx.lineTo(966, 453);
+  ctx.closePath();
+  ctx.fill();
+  drawCardText(424, 'CLOSE CALLS', run.closeCalls + ' Dodges');
+
+  // Rank, best, quote.
+  titleCase(ctx, 'RANK: ' + rank, 1080, 508, 'bold 16px Georgia, serif', '#4a2c12');
+  titleCase(ctx, 'ALL-TIME BEST: ' + scoreText + ' PTS', 1080, 530, '13px Georgia, serif', '#5a3a1a');
+  titleCase(ctx, 'Seven fences, one pardon, and a turkey who', 1080, 552, 'italic 13px Georgia, serif', '#5a3a1a');
+  titleCase(ctx, 'outruns Thanksgiving into the night.', 1080, 569, 'italic 13px Georgia, serif', '#5a3a1a');
+
+  // Buttons — button() only returns the hit rect, so push each rect into the
+  // per-frame button list (deduped by id) or the clicks do nothing.
+  const againBtn = button(ctx, 934, 584, 292, 48, 'PLAY AGAIN', 'bold 19px Georgia, serif', true, 'again');
+  if (againBtn && G.buttons && !G.buttons.some((b) => b.id === 'again')) G.buttons.push(againBtn);
+  const titleBtn = button(ctx, 990, 642, 180, 32, 'Back to Title', 'bold 14px Georgia, serif', false, 'title');
+  if (titleBtn && G.buttons && !G.buttons.some((b) => b.id === 'title')) G.buttons.push(titleBtn);
 }
 
 export function drawCaught(ctx, G) {
