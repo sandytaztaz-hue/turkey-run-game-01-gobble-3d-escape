@@ -71,10 +71,22 @@ export function drawPlay(ctx, G, dt) {
     ctx.restore();
   }
 
-  // Hank chasing behind, Biscuit leaping beside him
+  // Hank chasing behind, Biscuit leaping beside him — in the staged barn
+  // tableau Hank lunges in from the right and Biscuit leaps over the table
   const hankX = p.player.x - 190 - (p.hankGap - 50) * 2.4;
-  art.drawHank(ctx, Math.max(60, hankX), GROUND_Y, 1.15, t, { lunge: p.hankLunge });
-  art.drawBiscuit(ctx, Math.max(120, hankX + 70), GROUND_Y, 0.9, t);
+  if (leg.id === 3 && p.tableau) {
+    ctx.save();
+    ctx.translate(2 * 990, 0); ctx.scale(-1, 1);
+    art.drawHank(ctx, 990, GROUND_Y, 1.2, t, { lunge: 0.25 });
+    ctx.restore();
+    ctx.save();
+    ctx.translate(2 * 850, 0); ctx.scale(-1, 1);
+    art.drawBiscuit(ctx, 850, 470, 1.1, t);
+    ctx.restore();
+  } else {
+    art.drawHank(ctx, Math.max(60, hankX), GROUND_Y, 1.15, t, { lunge: p.hankLunge });
+    art.drawBiscuit(ctx, Math.max(120, hankX + 70), GROUND_Y, 0.9, t);
+  }
 
   // Gobble — always with a clear radius; at night a warm glow keeps him readable
   const pl = p.player;
@@ -89,7 +101,9 @@ export function drawPlay(ctx, G, dt) {
   if (pl.invuln > 0 && Math.floor(t * 12) % 2 === 0) {
     ctx.globalAlpha = 0.45;
   }
-  art.drawTurkey(ctx, pl.x, gy, 1.15, t, { runPhase: pl.runPhase, sliding: pl.sliding });
+  // staged barn tableau: Gobble BIG at the centre of the table
+  const gobbleScale = (leg.id === 3 && p.tableau) ? 1.5 : 1.15;
+  art.drawTurkey(ctx, pl.x, gy, gobbleScale, t, { runPhase: pl.runPhase, sliding: pl.sliding });
   ctx.globalAlpha = 1;
 
   // particles
@@ -120,16 +134,21 @@ export function drawPlay(ctx, G, dt) {
     }
   }
 
-  // rush banner on a wooden sign in the field (never over the HUD)
+  // rush banner on a wooden sign in the field (never over the HUD); in the
+  // barn it hangs in clear wall space above the table
   if (p.rushBannerT > 0 && p.rush) {
-    drawRushSign(ctx, p.rush.name, 640, 470);
+    drawRushSign(ctx, p.rush.name, 640, leg.id === 3 ? 210 : 470);
   }
 
   // callout bubbles from characters
   if (p.calloutT > 0 && p.callout) {
     const who = p.callout.who;
-    const cx = who === 'Hank' ? Math.max(200, hankX + 40) : who === 'Marge' ? 1080 : who === 'Gus' ? 900 : pl.x + 90;
-    const cy = who === 'Hank' ? GROUND_Y - 190 : who === 'Marge' ? 250 : GROUND_Y - 200;
+    // Marge's callout sits beside her: left in the staged tableau, at the
+    // table's right end in live play — never over the shelves or jars
+    const margeX = leg.id === 3 ? (p.tableau ? 300 : 1010) : 1080;
+    const margeY = leg.id === 3 ? (p.tableau ? 330 : 235) : 250;
+    const cx = who === 'Hank' ? Math.max(200, hankX + 40) : who === 'Marge' ? margeX + 30 : who === 'Gus' ? 900 : pl.x + 90;
+    const cy = who === 'Hank' ? GROUND_Y - 190 : who === 'Marge' ? margeY : GROUND_Y - 200;
     art.speech(ctx, p.callout.text, cx, cy, true);
   }
   if (p.slideCalloutT > 0) {
@@ -263,29 +282,49 @@ function drawBarnInterior(ctx, p, t) {
   for (let i = -1; i <= 1; i++) {
     ctx.beginPath(); ctx.moveTo(420 + i * 8, 180); ctx.lineTo(420 + i * 8, 158); ctx.stroke();
   }
-  // wreath
+  // wreath (right wall, clear of the rush-sign pocket at x 450-830)
   ctx.strokeStyle = '#4a7a2a';
   ctx.lineWidth = 7;
-  ctx.beginPath(); ctx.arc(520, 205, 20, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(950, 200, 20, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = '#d43d2a';
   for (let i = 0; i < 5; i++) {
     const a = i * 1.26;
-    ctx.beginPath(); ctx.arc(520 + Math.cos(a) * 20, 205 + Math.sin(a) * 20, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(950 + Math.cos(a) * 20, 200 + Math.sin(a) * 20, 4, 0, Math.PI * 2); ctx.fill();
   }
-  // second small window with moonlight
+  // second small window with moonlight (right wall, above the shelves)
   ctx.fillStyle = '#1d2b52';
-  ctx.fillRect(600, 170, 54, 64);
+  ctx.fillRect(1140, 175, 54, 64);
   ctx.fillStyle = '#eef1ff';
-  ctx.beginPath(); ctx.arc(627, 192, 14, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(1167, 197, 14, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#3a2c1c';
   ctx.lineWidth = 4;
-  ctx.strokeRect(600, 170, 54, 64);
-  // shelves full of jars and pies (top shelf kept clear of banners)
-  for (const sy of [300, 380]) {
+  ctx.strokeRect(1140, 175, 54, 64);
+  // garlic braid hanging between the sign pocket and the wreath
+  ctx.strokeStyle = '#c9a86a';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(860, 175); ctx.lineTo(860, 235); ctx.stroke();
+  ctx.fillStyle = '#f2ead8';
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath(); ctx.ellipse(860 - 8 + (i % 2) * 16, 195 + i * 12, 7, 9, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // horseshoe over the right shelves
+  ctx.strokeStyle = '#8a8a8a';
+  ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.arc(1050, 210, 16, 0.3, Math.PI - 0.3); ctx.stroke();
+  // hanging lantern by the right edge
+  ctx.strokeStyle = '#3a2c1c';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(1252, 168); ctx.lineTo(1252, 184); ctx.stroke();
+  ctx.fillStyle = '#ffcf6a';
+  ctx.beginPath(); ctx.arc(1252, 200, 9, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,207,106,0.25)';
+  ctx.beginPath(); ctx.arc(1252, 200, 20, 0, Math.PI * 2); ctx.fill();
+  // shelves full of jars and pies (raised so Daffodil flies clear below them)
+  for (const sy of [280, 350]) {
     ctx.fillStyle = '#5a3a1a';
-    ctx.fillRect(700, sy, 520, 10);
-    for (let i = 0; i < 9; i++) {
-      const jx = 716 + i * 56;
+    ctx.fillRect(780, sy, 450, 10);
+    for (let i = 0; i < 8; i++) {
+      const jx = 796 + i * 56;
       const colors = ['#d97a3a', '#c9a86a', '#a85a5a', '#7a9a4a'];
       ctx.fillStyle = colors[i % 4];
       ctx.beginPath(); ctx.ellipse(jx, sy - 14, 12, 16, 0, 0, Math.PI * 2); ctx.fill();
@@ -295,26 +334,82 @@ function drawBarnInterior(ctx, p, t) {
   }
   // pies on the lower shelf
   for (let i = 0; i < 4; i++) {
-    const px = 740 + i * 110;
+    const px = 820 + i * 110;
     ctx.fillStyle = '#c98a3a';
-    ctx.beginPath(); ctx.ellipse(px, 372, 26, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(px, 342, 26, 8, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#8a4a1a';
-    ctx.beginPath(); ctx.ellipse(px, 372, 18, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(px, 342, 18, 5, 0, 0, Math.PI * 2); ctx.fill();
   }
-  // ovens
-  art.drawOven(ctx, 210, GROUND_Y, 1, flaring, t);
-  art.drawOven(ctx, 1090, GROUND_Y, 1, flaring, t);
-  // Marge stirring / throwing
+  // long table across the middle: Gobble stands on it, Marge's pot steams on it
+  ctx.fillStyle = 'rgba(0,0,0,0.20)';
+  ctx.beginPath(); ctx.ellipse(640, 600, 340, 12, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#7a4a22';
+  ctx.fillRect(320, 505, 640, 20);
+  ctx.fillStyle = '#a86a32';
+  ctx.fillRect(320, 505, 640, 6);
+  // checkered runner down the middle of the tabletop
+  for (let i = 0; i < 16; i++) {
+    ctx.fillStyle = i % 2 ? '#c94f38' : '#f2ead8';
+    ctx.fillRect(480 + i * 20, 505, 20, 6);
+  }
+  ctx.fillStyle = '#5a3a1a';
+  ctx.fillRect(320, 525, 640, 8);
+  ctx.fillRect(350, 533, 18, 63);
+  ctx.fillRect(912, 533, 18, 63);
+  // soft shadow on the tabletop where Gobble stands
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath(); ctx.ellipse(640, 508, 90, 8, 0, 0, Math.PI * 2); ctx.fill();
+  // ovens, BIG and flaring (one each side)
+  art.drawOven(ctx, 100, GROUND_Y, 1.25, flaring, t);
+  art.drawOven(ctx, 1180, GROUND_Y, 1.2, flaring, t);
+  if (flaring) {
+    // heat shimmer rising off the left oven mouth (clear wall above it)
+    ctx.strokeStyle = 'rgba(255,220,140,0.35)';
+    ctx.lineWidth = 3;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(100 + i * 34, 400);
+      ctx.quadraticCurveTo(100 + i * 34 + Math.sin(t * 6 + i) * 8, 372, 100 + i * 34, 344);
+      ctx.stroke();
+    }
+  }
+  // Marge: BIG at the left in the staged tableau (throwing a pie); at the
+  // table's right end in live play so she never covers Gobble's run lane
   const throwing = p.rush && p.rush.name === "OVEN'S LAST CALL";
-  art.drawMarge(ctx, 950, GROUND_Y, 1.05, t, throwing);
+  const margeX = p.tableau ? 300 : 1010;
+  const margeS = p.tableau ? 1.6 : 1.3;
+  art.drawMarge(ctx, margeX, GROUND_Y, margeS, t, throwing);
+  // her steaming pot on the table, spoon still in it — she stirs AND throws
+  const potX = p.tableau ? 375 : 930;
+  ctx.fillStyle = '#3a3a3a';
+  ctx.beginPath(); ctx.ellipse(potX, 498, 22, 12, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#222222';
+  ctx.beginPath(); ctx.ellipse(potX, 494, 18, 7, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#8a6a3a';
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(potX + 6, 492); ctx.lineTo(potX + 16, 470); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(potX - 8 + i * 8, 488);
+    ctx.quadraticCurveTo(potX - 6 + i * 8 + Math.sin(t * 4 + i) * 4, 472, potX - 8 + i * 8, 458);
+    ctx.stroke();
+  }
   if (throwing) {
-    // pie mid-air
-    const px = 950 - 120 - Math.sin(t * 2) * 40;
-    const py = 380 + Math.sin(t * 2) * 20;
+    // pie mid-air, arcing from Marge's hand toward Gobble through clear air
+    const px = (margeX + p.player.x) / 2;
+    const py = 405;
     ctx.fillStyle = '#c98a3a';
     ctx.beginPath(); ctx.ellipse(px, py, 26, 9, 0.3, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#8a4a1a';
     ctx.beginPath(); ctx.ellipse(px, py, 18, 5, 0.3, 0, Math.PI * 2); ctx.fill();
+    // crumbs trailing back toward Marge's hand
+    const dir = margeX > px ? 1 : -1;
+    ctx.fillStyle = '#c98a3a';
+    for (let i = 1; i <= 3; i++) {
+      ctx.beginPath(); ctx.arc(px + dir * i * 26, py + i * 8, 3, 0, Math.PI * 2); ctx.fill();
+    }
   }
   // a knife quivering in the wall, stuck from an earlier throw (clear wall space)
   const q = Math.sin(t * 22) * 2;
@@ -329,10 +424,34 @@ function drawBarnInterior(ctx, p, t) {
   ctx.fillStyle = '#5a3a1a';
   ctx.fillRect(-32, -4, 14, 8);
   ctx.restore();
-  // chickens scattering on the barn floor
-  art.drawChicken(ctx, 520, GROUND_Y, 1, t, 1);
-  art.drawChicken(ctx, 620, GROUND_Y, 0.9, t, 4);
-  art.drawChicken(ctx, 760, GROUND_Y, 1, t, 7);
+  // chickens scattering wings-up: under the table, fleeing across it, past the oven
+  art.drawChicken(ctx, 430, GROUND_Y, 1.8, t, 1);
+  art.drawChicken(ctx, 760, 505, 1.7, t, 4);
+  art.drawChicken(ctx, 1120, GROUND_Y, 1.8, t, 7);
+  // floor lived-in: straw, kernels, feathers, skid marks, rolling pumpkin
+  ctx.fillStyle = 'rgba(255,220,140,0.4)';
+  for (const [sx, sy] of [[70, 640], [220, 660], [700, 650], [1010, 665], [1240, 630]]) {
+    ctx.fillRect(sx, sy, 16, 2);
+    ctx.fillRect(sx + 4, sy + 6, 10, 2);
+  }
+  ctx.fillStyle = '#f2b63a';
+  for (const [kx, ky] of [[120, 620], [260, 645], [560, 640], [880, 630], [1060, 620], [1210, 660]]) {
+    ctx.beginPath(); ctx.ellipse(kx, ky, 5, 8, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(242,234,216,0.95)';
+  for (const [fx, fy] of [[180, 630], [500, 655], [1080, 660]]) {
+    ctx.save(); ctx.translate(fx, fy); ctx.rotate(0.6); ctx.beginPath(); ctx.ellipse(0, 0, 7, 3, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+  // skid marks trailing Hank's lunge
+  ctx.strokeStyle = 'rgba(40,22,8,0.55)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath(); ctx.moveTo(1010 + i * 14, 628); ctx.lineTo(1080 + i * 14, 640); ctx.stroke();
+  }
+  // a pumpkin rolling past Hank (tilted, mid-roll) and one resting by the left oven
+  art.drawPumpkin(ctx, 980, 650, 1, 0.4);
+  // one resting pumpkin by the left oven
+  art.drawPumpkin(ctx, 150, 655, 0.85, -0.2);
 }
 
 function drawOrchard(ctx, p, t) {
@@ -482,14 +601,14 @@ export function drawHUD(ctx, G) {
     ctx.fillStyle = '#c9d2f2';
     ctx.beginPath(); ctx.arc(x + 22, 30, 3, 0, Math.PI * 2); ctx.fill();
   }
-  // sound toggle
+  // sound toggle: pill sized to fit its label, right edge 16px inside the frame
   ctx.fillStyle = 'rgba(255,255,255,0.15)';
-  art.rr(ctx, W - 52, 10, 40, 36, 8);
+  art.rr(ctx, W - 92, 10, 76, 36, 8);
   ctx.fill();
   ctx.fillStyle = '#ffe9b0';
   ctx.font = 'bold 15px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText(AudioBus.muted ? 'MUTE' : 'SOUND', W - 32, 29);
+  ctx.fillText(AudioBus.muted ? 'MUTE' : 'SOUND', W - 54, 29);
   ctx.textAlign = 'left';
   ctx.restore();
 }

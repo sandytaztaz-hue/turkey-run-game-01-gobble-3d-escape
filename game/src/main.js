@@ -180,8 +180,8 @@ canvas.addEventListener('click', (e) => {
   const r = canvas.getBoundingClientRect();
   const x = (e.clientX - r.left) * (W / r.width);
   const y = (e.clientY - r.top) * (H / r.height);
-  // sound toggle in the HUD
-  if (G.screen === 'play' && x > W - 52 && x < W - 12 && y > 10 && y < 46) {
+  // sound toggle in the HUD (pill: x W-92..W-16, y 10..46)
+  if (G.screen === 'play' && x > W - 92 && x < W - 16 && y > 10 && y < 46) {
     AudioBus.toggleMute();
     return;
   }
