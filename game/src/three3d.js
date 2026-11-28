@@ -265,6 +265,57 @@ function addFence(z, x0, x1) {
   scene.add(g);
 }
 
+// ---- shared realistic eye ------------------------------------------------
+// One low-poly eye, readable at screenshot scale: a white eyeball volume
+// proud of the face, a coloured iris, a dark pupil, a bright specular
+// highlight, an upper eyelid shell, and an optional brow ridge. The eye is
+// built on the camera side of the head (mirrored to both sides only for
+// Hank — see below): the far eye would sit inside the head silhouette and
+// be occluded by the head, so it is skipped. Gaze is a +x
+// (forward) offset of iris/pupil, so the eye looks along the run/lunge.
+function makeEye(o) {
+  const r = o.r;
+  const gz = (o.gaze == null ? 0.3 : o.gaze) * r; // forward gaze, +x
+  const parts = [];
+  // Near side only by default: the far eye sits inside the head silhouette
+  // and is occluded by the head, so drawing it only costs SwiftShader
+  // frames. Only Hank gets both sides — his kitchen-tableau staging flips
+  // him with rotation.y = PI, which swaps which side faces the camera.
+  const sides = o.both ? [1, -1] : [1];
+  for (const side of sides) {
+    const z = o.z * side;
+    const fz = side; // +1 toward camera on the near side, -1 on the far side
+    // eyeball: white, slightly flattened, proud of the face surface
+    parts.push(mesh(sphG(1, 14, 10), mat(0xffffff, { rough: 0.22 }), o.x, o.y, z,
+      { sx: r, sy: r, sz: r * 0.72, cast: false }));
+    // amber/dark ring behind the iris (birds + dog), peeking around it
+    if (o.ring) {
+      parts.push(mesh(sphG(1, 12, 8), mat(o.ring, { rough: 0.35 }), o.x + gz, o.y, z + fz * r * 0.52,
+        { sx: r * 0.72, sy: r * 0.72, sz: r * 0.3, cast: false }));
+    }
+    // coloured iris, set into the front of the eyeball
+    parts.push(mesh(sphG(1, 12, 8), mat(o.iris, { rough: 0.35 }), o.x + gz, o.y, z + fz * r * 0.58,
+      { sx: r * 0.6, sy: r * 0.6, sz: r * 0.3, cast: false }));
+    // dark pupil, proud of the iris
+    parts.push(mesh(sphG(1, 10, 8), mat(0x140a04, { rough: 0.25 }), o.x + gz * 1.3, o.y, z + fz * r * 0.85,
+      { sx: r * 0.32, sy: r * 0.32, sz: r * 0.3, cast: false }));
+    // tiny bright specular highlight, up-forward on the pupil
+    parts.push(mesh(sphG(1, 8, 6), mat(0xffffff, { emissive: 0xffffff, ei: 0.7, rough: 0.1 }),
+      o.x + gz * 1.2 + r * 0.16, o.y + r * 0.34, z + fz * r * 0.98,
+      { sx: r * 0.17, sy: r * 0.17, sz: r * 0.15, cast: false }));
+    // upper eyelid: a feather/skin-coloured shell over the top of the
+    // eyeball, behind the iris/pupil so they stay visible in front of it
+    parts.push(mesh(sphG(1, 12, 8), mat(o.lid, { rough: 0.85 }), o.x, o.y + r * 0.85, z + fz * r * 0.08,
+      { sx: r * 1.12, sy: r * 0.55, sz: r * 0.62, cast: false }));
+    // brow ridge (Hank + Marge): a heavy angled bar above the lid
+    if (o.brow) {
+      parts.push(mesh(boxG(r * 2.3, r * 0.38, r * 0.5), mat(o.brow, { rough: 0.9 }),
+        o.x + r * 0.1, o.y + r * 1.35, z + fz * r * 0.22, { rz: -0.18, cast: false }));
+    }
+  }
+  return parts;
+}
+
 // ---- characters -----------------------------------------------------------
 export function makeTurkey(s, phase, sliding, ghost) {
   const body = mat(0xa8622a);
@@ -299,9 +350,8 @@ export function makeTurkey(s, phase, sliding, ghost) {
   parts.push(mesh(coneG(0.09, 0.32, 8), mat(0xe8a020), 0.95, 1.62, 0, { rz: -Math.PI / 2 }));
   parts.push(mesh(sphG(0.09, 8, 6), mat(0xd43d2a), 0.78, 1.44, 0, { sx: 0.7, sy: 1.3, sz: 0.7 }));
   parts.push(mesh(sphG(0.05, 8, 6), mat(0xd43d2a), 0.68, 1.86, 0, { sy: 1.4 }));
-  // eye on the camera side
-  parts.push(mesh(sphG(0.07, 8, 6), mat(0xffffff, { rough: 0.3 }), 0.7, 1.7, 0.19, { cast: false }));
-  parts.push(mesh(sphG(0.035, 8, 6), mat(0x1a0e06, { rough: 0.3 }), 0.74, 1.7, 0.25, { cast: false }));
+  // Gobble's eye: big amber-brown eye, gazing forward along the run
+  parts.push(...makeEye({ x: 0.72, y: 1.7, z: 0.18, r: 0.115, iris: 0x9a6a1e, lid: 0xb06a2e, gaze: 0.35 }));
   // stride legs
   const l1 = Math.sin(phase) * 0.16;
   const l2 = Math.sin(phase + Math.PI) * 0.16;
@@ -333,7 +383,8 @@ export function makeHank(s, lunge) {
   parts.push(mesh(sphG(0.26, 14, 10), skin, 0.08, 2.06, 0, {}));
   parts.push(mesh(sphG(0.18, 10, 8), mat(0x8a6a3a), 0.22, 1.88, 0.05, { sx: 1, sy: 0.7, sz: 0.9 }));
   parts.push(mesh(sphG(0.05, 8, 6), skin, 0.34, 2.06, 0, {}));
-  parts.push(mesh(sphG(0.03, 6, 4), mat(0x1a0e06), 0.3, 2.14, 0.22, { cast: false }));
+  // Hank's eye: steel-blue, brow ridge, gazing forward after Gobble
+  parts.push(...makeEye({ x: 0.22, y: 2.13, z: 0.17, r: 0.105, iris: 0x4a6a8a, lid: 0xe8b98a, brow: 0x8a6a3a, gaze: 0.35, both: true }));
   // straw hat sliding off, tilted
   const hat = grp([
     mesh(cylG(0.46, 0.46, 0.05, 14), mat(0x6e4a1c), 0, 0, 0, {}),
@@ -353,6 +404,8 @@ export function makeMarge(s, throwing) {
   parts.push(mesh(cylG(0.32, 0.62, 1.35, 12), mat(0x7a4a8e), 0, 0.68, 0, {}));
   parts.push(mesh(boxG(0.5, 0.85, 0.06), mat(0xfff8ea, { rough: 0.9 }), 0.05, 0.82, 0.44, {}));
   parts.push(mesh(sphG(0.24, 14, 10), skin, 0, 1.64, 0, {}));
+  // Marge's eye: warm brown, grey brow, looking toward the table
+  parts.push(...makeEye({ x: 0.11, y: 1.7, z: 0.17, r: 0.1, iris: 0x6a4a22, lid: 0xe8b98a, brow: 0x8a8a8a, gaze: 0.3 }));
   parts.push(mesh(sphG(0.12, 8, 6), mat(0x8a8a8a), -0.14, 1.84, 0, {}));
   // tall chef hat: band + puffs
   parts.push(mesh(cylG(0.2, 0.22, 0.24, 12), mat(0xf2ead8, { rough: 0.9 }), 0, 1.9, 0, {}));
@@ -377,7 +430,8 @@ export function makeChick(s, seed) {
   parts.push(mesh(sphG(0.13, 10, 8), mat(0xf2ead8), 0.16, 0.44, 0, {}));
   parts.push(mesh(sphG(0.05, 8, 6), mat(0xd43d2a), 0.16, 0.56, 0, { sx: 1, sy: 0.7, sz: 0.7 }));
   parts.push(mesh(coneG(0.045, 0.12, 6), mat(0xe8a020), 0.3, 0.44, 0, { rz: -Math.PI / 2 }));
-  parts.push(mesh(sphG(0.02, 6, 4), mat(0x1a0e06), 0.2, 0.46, 0.11, { cast: false }));
+  // chick's eye: dark brown with an amber ring
+  parts.push(...makeEye({ x: 0.2, y: 0.47, z: 0.09, r: 0.06, iris: 0x4a2a12, ring: 0xb07a28, lid: 0xf2ead8, gaze: 0.3 }));
   // wings up, scattering
   parts.push(mesh(sphG(0.1, 8, 6), mat(0xe8dcc0), -0.16, 0.34, 0.12, { sx: 0.5, sy: 1.2, sz: 0.4, rz: -0.8 - fl }));
   parts.push(mesh(sphG(0.1, 8, 6), mat(0xe8dcc0), 0.02, 0.34, -0.14, { sx: 0.5, sy: 1.2, sz: 0.4, rz: 0.7 + fl }));
@@ -392,7 +446,8 @@ export function makeDuck(s, t) {
   parts.push(mesh(sphG(0.26, 12, 10), mat(0xf2d95c), 0, 0, 0, { sx: 1.2, sy: 0.9, sz: 0.8 }));
   parts.push(mesh(sphG(0.16, 10, 8), mat(0xf2d95c), 0.3, 0.3, 0, {}));
   parts.push(mesh(coneG(0.06, 0.18, 6), mat(0xe8912a), 0.5, 0.3, 0, { rz: -Math.PI / 2 }));
-  parts.push(mesh(sphG(0.03, 6, 4), mat(0x1a0e06), 0.34, 0.33, 0.13, { cast: false }));
+  // duck's eye: dark brown with an amber ring
+  parts.push(...makeEye({ x: 0.35, y: 0.34, z: 0.11, r: 0.07, iris: 0x4a2a12, ring: 0xb07a28, lid: 0xf2d95c, gaze: 0.3 }));
   return grp(parts, 0, 0, 0, { s });
 }
 
@@ -402,6 +457,8 @@ export function makeHen(s) {
   parts.push(mesh(sphG(0.16, 10, 8), mat(0xf2ead8), 0.24, 0.58, 0, {}));
   parts.push(mesh(sphG(0.07, 8, 6), mat(0xd43d2a), 0.24, 0.72, 0, { sx: 1, sy: 0.7, sz: 0.7 }));
   parts.push(mesh(coneG(0.05, 0.14, 6), mat(0xe8a020), 0.42, 0.58, 0, { rz: -Math.PI / 2 }));
+  // hen's eye: dark brown with an amber ring
+  parts.push(...makeEye({ x: 0.29, y: 0.62, z: 0.11, r: 0.065, iris: 0x4a2a12, ring: 0xb07a28, lid: 0xf2ead8, gaze: 0.3 }));
   parts.push(mesh(sphG(0.11, 8, 6), mat(0xe8dcc0), -0.2, 0.42, 0.14, { sx: 0.5, sy: 1.3, sz: 0.4, rz: -1.1 }));
   return grp(parts, 0, 0, 0, { s });
 }
@@ -413,7 +470,8 @@ export function makeDog(s, t) {
   parts.push(mesh(sphG(0.22, 12, 10), tan, 0.48, 0.78, 0, {}));
   parts.push(mesh(boxG(0.16, 0.12, 0.14), mat(0xc98a4a), 0.66, 0.72, 0, {}));
   parts.push(mesh(coneG(0.09, 0.24, 6), mat(0x8a5a2a), 0.4, 0.98, 0.08, { rz: 0.5 }));
-  parts.push(mesh(sphG(0.03, 6, 4), mat(0x1a0e06), 0.54, 0.82, 0.19, { cast: false }));
+  // Biscuit's eye: dark brown with an amber ring, watching Gobble
+  parts.push(...makeEye({ x: 0.55, y: 0.83, z: 0.16, r: 0.075, iris: 0x4a2a12, ring: 0x9a6a1e, lid: 0xd89a52, gaze: 0.3 }));
   parts.push(mesh(boxG(0.14, 0.05, 0.05), mat(0xe86a7a), 0.72, 0.66, 0, { rz: 0.3 }));
   for (const [lx, lz] of [[-0.3, 0.14], [-0.3, -0.14], [0.32, 0.14], [0.32, -0.14]]) {
     parts.push(mesh(cylG(0.06, 0.06, 0.34, 6), mat(0xc98a4a), lx, 0.2, lz, {}));
