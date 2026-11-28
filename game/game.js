@@ -196,15 +196,15 @@
     ctx.fillStyle = '#ff9a8a';
     ctx.fillText('HANK', 810, 16);
     ctx.fillStyle = '#5a2020';
-    ctx.fillRect(860, 8, 120, 12);
+    ctx.fillRect(885, 8, 100, 12);
     ctx.fillStyle = '#e23b2e';
-    ctx.fillRect(860, 8, 120 * clamp(S.hank / 100, 0, 1), 12);
+    ctx.fillRect(885, 8, 100 * clamp(S.hank / 100, 0, 1), 12);
     ctx.fillStyle = '#a8e88a';
     ctx.fillText('GOBBLE', 810, 42);
     ctx.fillStyle = '#203a1a';
-    ctx.fillRect(860, 34, 120, 12);
+    ctx.fillRect(885, 34, 100, 12);
     ctx.fillStyle = '#5da338';
-    ctx.fillRect(860, 34, 120 * clamp(S.gobble / 100, 0, 1), 12);
+    ctx.fillRect(885, 34, 100 * clamp(S.gobble / 100, 0, 1), 12);
     ctx.fillStyle = '#ffe9b0';
     ctx.font = 'bold 16px Georgia, serif';
     ctx.fillText('BURST x' + S.burst, 1000, 20);
@@ -741,7 +741,7 @@
       // knives arc through clear air above the table, never crossing Gobble
       C.knifeFlying(ctx, 480, 440, -0.5, 1.0);
       C.knifeFlying(ctx, 820, 430, 0.6, 1.0);
-      C.knifeStuck(ctx, 1180, 420, 0.4, 1.0);
+      C.knifeStuck(ctx, 1130, 420, 0.4, 1.0);
       // cast mid-action
       C.marge(ctx, 240, 600, 1.0, 1.2);
       C.hank(ctx, 1060, 640, 1.2, 1.2, -1);
@@ -755,7 +755,7 @@
       A.pill(ctx, 560, 132, 'FEED-TIME RUSH', 'bold 15px Georgia, serif', '#ffcf5e');
       A.pill(ctx, 60, 132, "The oven's hot!", 'bold 15px Georgia, serif');
       A.pill(ctx, 320, 400, 'OVEN: HOT', 'bold 15px Georgia, serif', '#fff3cf', 'rgba(140,30,10,0.9)');
-      A.pill(ctx, 980, 300, 'COME BACK!', 'bold 15px Georgia, serif');
+      A.pill(ctx, 990, 430, 'COME BACK!', 'bold 15px Georgia, serif');
       A.pill(ctx, 980, 660, 'HONK! THE BARN!', 'bold 15px Georgia, serif');
       return;
     }
